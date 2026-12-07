@@ -120,6 +120,9 @@ def write_package(destination, files):
 
 
 def main():
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "run", "test", "package", "lock"))
     parser.add_argument("--project", type=Path, default=Path("less.toml"))

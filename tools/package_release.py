@@ -71,7 +71,9 @@ output = "build/game.exe"
 assets = ["assets"]
 output = "build/game.zip"
 ''', encoding="utf-8")
-    run(sys.executable, sdk / "tools/less.py", "package", "--compiler", compiler, cwd=work)
+    env = dict(os.environ, PYTHONIOENCODING="cp1252:strict")
+    stdout, _ = run(sys.executable, sdk / "tools/less.py", "package", "--compiler", compiler, cwd=work, env=env)
+    assert str((work / "build/game.zip").resolve()) in stdout.decode("utf-8")
     packaged = work / "game package"
     with zipfile.ZipFile(work / "build/game.zip") as archive:
         assert "assets/controls.txt" in archive.namelist()
