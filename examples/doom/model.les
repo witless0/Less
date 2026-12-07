@@ -1,0 +1,44 @@
+import doom.level;
+import std.random;
+
+# Data records deliberately contain no window handles, clocks, or rendering code.
+# Their previous positions make fixed-step simulation independent of render cadence.
+export struct DoomPlayer {
+    double x=3.5; double y=3.5; double previousX=3.5; double previousY=3.5;
+    double angle=0; double previousAngle=0; double pitch=0;
+    double velocityX=0; double velocityY=0; double walk=0;
+    int health=100; int armor=25; int shells=20;
+    double fireCooldown=0; double muzzle=0; double damageFlash=0; double hazardTimer=0;
+    bool key=false;
+};
+export struct DoomEnemy {
+    double x=0; double y=0; double previousX=0; double previousY=0;
+    int kind=1; int health=55;
+    double attack=0; double hurt=0;
+};
+export struct DoomPickup { double x=0; double y=0; int kind=4; bool active=true; };
+# Projectile dx/dy are world units per second. Life is measured in simulation
+# seconds; inactive records are reusable pool slots, not deleted entities.
+export struct DoomProjectile {
+    double x=0; double y=0; double previousX=0; double previousY=0;
+    double dx=0; double dy=0; double life=0; bool active=false;
+};
+
+# Input is a value command. Tests can construct commands without a real keyboard.
+export struct DoomControls {
+    double forward=0; double strafe=0; double turn=0;
+    double mouseX=0; double mouseY=0;
+    bool sprint=false; bool fire=false; bool use=false; bool restart=false;
+};
+
+export class DoomState {
+    DoomLevel level;
+    DoomPlayer player;
+    DoomEnemy[] enemies;
+    DoomPickup[] pickups;
+    DoomProjectile[] projectiles;
+    Random random;
+    int phase=0; int kills=0; int shots=0;
+    double elapsed=0; double flowTimer=0; double messageTime=4;
+    string message="IRON SECTOR - FIND THE KEY AND CLEAR THE FACILITY";
+};

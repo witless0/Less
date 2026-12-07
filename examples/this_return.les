@@ -1,0 +1,27 @@
+import std.console;
+
+class Counter {
+    int value;
+
+    this add(int amount) {
+        value += amount;
+    }
+
+    this addPositive(int amount) {
+        if amount <= 0 {
+            return;
+        }
+        value += amount;
+    }
+};
+
+int main() {
+    Counter counter;
+    counter.add(2).add(3).addPositive(-10);
+    console.writeLine(counter.value);
+
+    var same = counter.add(1);
+    same.add(4);
+    console.writeLine(counter.value);
+    return 0;
+}

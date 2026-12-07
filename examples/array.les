@@ -1,0 +1,16 @@
+import std.array;
+import std.console;
+
+int main() {
+    Array<int> numbers;
+    numbers.reserve(8).push(10).push(20).insert(1, 15);
+    numbers[0] = 7;
+    numbers.removeAt(2);
+
+    for (index, value) in numbers {
+        console.writeLine($"{index}: {value}");
+    }
+    console.writeLine($"Последний: {numbers.pop()}");
+    console.writeLine($"Размер: {numbers.size()}");
+    return 0;
+}

@@ -1,0 +1,88 @@
+import std.io;
+import std.task;
+import std.text;
+import std.internal.core;
+
+export struct SaveResult {
+    bool ok;
+    string payload;
+};
+export struct SaveRecord {
+    bool ok;
+    int version;
+    string payload;
+};
+export exception InvalidSave {
+    string path;
+    string reason;
+};
+export exception SaveWriteError {
+    string path;
+    string reason;
+};
+
+export bool writeSave(string path, int version, string payload) {
+    if version < 0 { return false; }
+    string temporary = path + ".tmp-" + (core.___entropy() as string);
+    string record = "LESS-SAVE " + (version as string) + "\n" + payload;
+    if io.writeText(temporary, record).ok && io.rename(temporary, path) { return true; }
+    io.remove(temporary);
+    return false;
+}
+
+export async void writeSaveAsync(new string path, int version, new string payload) throws SaveWriteError {
+    if version < 0 { throw SaveWriteError(path, "invalid save version"); }
+    var worker = core.___background<bool>(
+        [new path, new version, new payload]() -> writeSave(path, version, payload));
+    while !worker.___ready() { await task.delay(0.001); }
+    if !worker.___get() { throw SaveWriteError(path, "cannot write or replace save"); }
+}
+
+SaveRecord decodeSaveRecord(string text) {
+    const string prefix = "LESS-SAVE ";
+    if !text.startsWith(prefix) { return SaveRecord(false, 0, ""); }
+    usize end = text.find("\n", prefix.length()) ?? text.length();
+    if end == text.length() { return SaveRecord(false, 0, ""); }
+    string versionText = text.substring(prefix.length(), end - prefix.length());
+    int version = versionText.parseInt() ?? -1;
+    if version < 0 || (version as string) != versionText { return SaveRecord(false, 0, ""); }
+    return SaveRecord(true, version, text.substring(end + 1));
+}
+
+export SaveRecord readSaveRecord(string path, usize maxBytes = 16777216) {
+    var file = io.readText(path, maxBytes);
+    if !file.ok { return SaveRecord(false, 0, ""); }
+    return decodeSaveRecord(file.text);
+}
+
+string checkedPayload(string path, int version, string text) throws InvalidSave {
+    var record = decodeSaveRecord(text);
+    if !record.ok { throw InvalidSave(path, "invalid save header"); }
+    if record.version != version { throw InvalidSave(path, "unsupported save version"); }
+    return record.payload;
+}
+
+export string readSaveChecked(string path, int version, usize maxBytes = 16777216)
+    throws (FileNotFound, FileReadError, InvalidSave) {
+    return checkedPayload(path, version, io.readTextChecked(path, maxBytes));
+}
+
+export async string readSaveAsync(new string path, int version, usize maxBytes = 16777216)
+    throws (FileNotFound, FileReadError, InvalidSave) {
+    string raw = await io.readTextAsync(path, maxBytes);
+    return checkedPayload(path, version, raw);
+}
+
+export SaveResult readSave(string path, int version, usize maxBytes = 16777216) {
+    var record = readSaveRecord(path, maxBytes);
+    if !record.ok || record.version != version { return SaveResult(false, ""); }
+    return SaveResult(true, record.payload);
+}
+
+# Migrations run on a copy. The caller decides when to replace the saved file.
+export SaveResult readMigrated<F>(string path, int targetVersion, F migrate, usize maxBytes = 16777216) {
+    var record = readSaveRecord(path, maxBytes);
+    if !record.ok || record.version > targetVersion { return SaveResult(false, ""); }
+    if record.version == targetVersion { return SaveResult(true, record.payload); }
+    return migrate(record.version, record.payload);
+}

@@ -1,0 +1,29 @@
+struct Vector2<T> {
+    T x;
+    T y;
+    Vector2(T a, T b) {
+        x = a;
+        y = b;
+    }
+};
+
+int fibonacci(int n) {
+    if n < 2 { return n; }
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+int main() {
+    Vector2<int> position(3, 4);
+    int[4] values;
+    for i in 0..4 { values[i] = i * i; }
+    var tail = values[1..];
+    var pair = (position.x, position.y);
+    int? missing = null;
+    var square = (int x) -> x ^ 2;
+    int total = 0;
+    for (index, value) in values { total += value; }
+    if tail[2] == 9 && pair.0 == 3 && (missing ?? 7) == 7 {
+        return square(5) + fibonacci(8) + total;
+    }
+    return 1;
+}

@@ -1,0 +1,40 @@
+import std.memory;
+
+# Fixed-budget storage for scratch buffers. It owns one backing block and
+# does not run destructors for objects constructed into its slots.
+export class Arena {
+    private void* storage = null;
+    private usize capacityBytes = 0;
+    private usize offset = 0;
+
+    Arena(usize bytes) {
+        storage = unsafe memory.allocateBytes(bytes);
+        if storage != null { capacityBytes = bytes; }
+    }
+    private Arena(const Arena& source) {}
+    ~Arena() { unsafe memory.deallocateBytes(storage); }
+
+    usize capacity() const { return capacityBytes; }
+    usize used() const { return offset; }
+
+    # A null result leaves the arena unchanged. Callers may only dereference
+    # an allocated region while the arena remains alive and has not been reset.
+    void* allocate(usize bytes, usize alignment = 16) {
+        if bytes == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 {
+            return null;
+        }
+        if storage == null { return null; }
+        unsafe {
+            usize base = storage as usize;
+            usize current = base + offset;
+            usize padding = ((0 as usize) - current) & (alignment - 1);
+            usize available = capacityBytes - offset;
+            if padding > available || bytes > available - padding { return null; }
+            offset += padding + bytes;
+            return (current + padding) as void*;
+        }
+    }
+
+    # Reset invalidates every pointer returned so far.
+    void reset() { offset = 0; }
+};

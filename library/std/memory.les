@@ -1,0 +1,62 @@
+import std.internal.core;
+
+struct MemoryAllocationHeader {void* base;usize bytes;usize alignment;};
+# Allocation policy is Less code. Layout queries and variadic object-lifetime
+# operations are compiler intrinsics. Raw allocation does not construct T.
+# All operations except sizeOf/alignmentOf require unsafe.
+
+extern "runtime.memory" {
+    export usize ___sizeOf<T>() as sizeOf;
+    export usize ___alignmentOf<T>() as alignmentOf;
+    export unsafe T* ___allocate<T>(usize count=1) as allocate;
+    export unsafe void ___deallocate<T>(T* storage) as deallocate;
+    # The constructor arguments follow the storage argument, when present.
+    export unsafe T* ___construct<T>(void* storage) as construct;
+    export unsafe void ___destroy<T>(T* object, usize count=1) as destroy;
+    export unsafe T* ___create<T>() as create;
+    export unsafe void ___dispose<T>(T* object) as dispose;
+}
+
+export unsafe void* allocateBytes(usize bytes, usize alignment=16) { unsafe {
+    if alignment==0 || (alignment&(alignment-1))!=0 {core.___panic("memory alignment must be a nonzero power of two");}
+    if bytes==0 {return null;}
+    usize minimum=alignmentOf<MemoryAllocationHeader>();if alignment<minimum{alignment=minimum;}
+    usize maximum=0xFFFFFFFFFFFFFFFF as usize;
+    usize headerBytes=sizeOf<MemoryAllocationHeader>();
+    if alignment-1>maximum-headerBytes{return null;}
+    usize overhead=headerBytes+alignment-1;if bytes>maximum-overhead{return null;}
+    void* base=core.___heapAllocate(bytes+overhead);if base==null{return null;}
+    usize aligned=((base as usize)+headerBytes+alignment-1)&~(alignment-1);
+    MemoryAllocationHeader* header=(aligned-headerBytes) as MemoryAllocationHeader*;
+    construct<MemoryAllocationHeader>(header,base,bytes,alignment);
+    return aligned as void*;
+} }
+export unsafe void deallocateBytes(void* storage) { unsafe {
+    if storage==null{return;}
+    MemoryAllocationHeader* header=((storage as usize)-sizeOf<MemoryAllocationHeader>()) as MemoryAllocationHeader*;
+    void* base=(*header).base;destroy(header);core.___heapFree(base);
+} }
+
+# The generic allocation primitives use these policies from their declaring module.
+unsafe T* allocateStorage<T>(usize count=1) { unsafe {
+    usize width=sizeOf<T>();
+    if count>(0xFFFFFFFFFFFFFFFF as usize)/width{return null;}
+    return allocateBytes(count*width,alignmentOf<T>()) as T*;
+} }
+unsafe void releaseStorage<T>(T* storage) { unsafe { deallocateBytes(storage as void*); } }
+
+# Explicit deep copy using the ordinary new-parameter ownership rule.
+export T copy<T>(new T value) { return core.___take(value); }
+
+# Cumulative successful owner and raw allocation requests on the current thread.
+export struct AllocationCounts {
+    u64 owners;
+    u64 rawBlocks;
+    u64 requestedBytes;
+    u64 arrayBlocks;
+};
+export bool allocationStatsEnabled() { return core.___allocationStatsEnabled(); }
+export AllocationCounts allocationCounts() {
+    var counts = core.___allocationCounts();
+    return AllocationCounts(counts.0, counts.1, counts.2, counts.3);
+}

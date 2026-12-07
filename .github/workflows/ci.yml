@@ -1,0 +1,93 @@
+name: Windows build and tests
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Add native toolchain to PATH
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: Join-Path $env:MSYS2_ROOT 'ucrt64/bin' >> $env:GITHUB_PATH
+      - name: Configure compiler
+        shell: pwsh
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$((Get-Command python).Source)"
+      - name: Build compiler
+        run: cmake --build build --parallel 2
+      - name: Test compiler
+        run: ctest --test-dir build --output-on-failure --no-tests=error -j 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '11'
+          package_json_file: editors/vscode-less/package.json
+      - name: Install extension dependencies
+        working-directory: editors/vscode-less
+        run: pnpm install --frozen-lockfile
+      - name: Build extension
+        working-directory: editors/vscode-less
+        run: pnpm run build
+      - name: Test extension
+        working-directory: editors/vscode-less
+        run: pnpm test
+      - name: Package extension
+        working-directory: editors/vscode-less
+        run: pnpm run package
+      - name: Package and verify release assets
+        shell: pwsh
+        run: |
+          $tag = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = @('--tag', $env:GITHUB_REF_NAME) }
+          python tools/package_release.py --build build --vsix build/less-language-tools-0.4.0.vsix --output build/release @tag
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: less-windows-release
+          path: build/release/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: less-windows-release
+          path: release
+      - name: Publish GitHub prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @(Get-ChildItem -LiteralPath release -File | ForEach-Object FullName)
+          gh release create $env:GITHUB_REF_NAME @assets --verify-tag --prerelease --title "Less $env:GITHUB_REF_NAME" --notes-file "docs/releases/$env:GITHUB_REF_NAME.md"

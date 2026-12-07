@@ -1,0 +1,44 @@
+import std.unicode;
+
+extern "runtime.console" {
+    unsafe int ___writeUtf8(const byte* data, usize count);
+    int ___readByte();
+    int ___eof();
+    int ___inputError();
+}
+
+bool writeUTF8(string text) {
+    if isValidUTF8(text) {
+        unsafe { return ___writeUtf8(text.data(), text.length()) != 0; }
+    }
+    string repaired = sanitizeUTF8(text);
+    unsafe { return ___writeUtf8(repaired.data(), repaired.length()) != 0; }
+}
+
+# The string overload borrows its argument without formatting/copying it.
+export bool write(string text) { return writeUTF8(text); }
+export bool write<T>(const &T value) { return writeUTF8(value as string); }
+
+export bool writeLine(string text) { return writeUTF8(text + "\n"); }
+export bool writeLine<T>(const &T value) { return writeLine(value as string); }
+
+export string read() {
+    string result = "";
+    bool pendingCR = false;
+    while true {
+        int code = ___readByte();
+        if code < 0 {
+            if pendingCR { result += "\r"; }
+            break;
+        }
+        if code == '\n' { break; }
+        if pendingCR { result += "\r"; pendingCR = false; }
+        if code == '\r' { pendingCR = true; }
+        else { result += (code as char) as string; }
+    }
+    return sanitizeUTF8(result);
+}
+
+export uString readUnicode() { return new uString(read()); }
+export bool eof() { return ___eof() != 0; }
+export bool inputError() { return ___inputError() != 0; }

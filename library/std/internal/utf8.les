@@ -1,0 +1,110 @@
+# Shared UTF-8 scalar primitives. No dependency on std.text or std.unicode.
+export struct Utf8Step {
+    u32 codePoint = 0xFFFD;
+    usize nextByte;
+    bool valid;
+};
+
+export bool scalar(u32 value) {
+    return value <= 0x10FFFF && (value < 0xD800 || value > 0xDFFF);
+}
+
+export Utf8Step decode(string bytes, usize offset) {
+    Utf8Step result;
+    result.nextByte = offset;
+    if offset >= bytes.length() { return result; }
+    u32 first = bytes[offset] as u32;
+    result.nextByte = offset + 1;
+    if first < 0x80 {
+        result.codePoint = first;
+        result.valid = true;
+        return result;
+    }
+    usize width = 0;
+    u32 value = 0;
+    if first >= 0xC2 && first <= 0xDF {
+        width = 2;
+        value = first & 0x1F;
+    } else if first >= 0xE0 && first <= 0xEF {
+        width = 3;
+        value = first & 0x0F;
+    } else if first >= 0xF0 && first <= 0xF4 {
+        width = 4;
+        value = first & 0x07;
+    } else { return result; }
+    for (usize index = 1; index < width; index += 1) {
+        if index >= bytes.length() - offset {
+            result.nextByte = bytes.length();
+            return result;
+        }
+        u32 next = bytes[offset + index] as u32;
+        if next < 0x80 || next > 0xBF {
+            result.nextByte = offset + index;
+            return result;
+        }
+        if index == 1 {
+            if (first == 0xE0 && next < 0xA0) ||
+               (first == 0xED && next > 0x9F) ||
+               (first == 0xF0 && next < 0x90) ||
+               (first == 0xF4 && next > 0x8F) { return result; }
+        }
+        value = (value << 6) | (next & 0x3F);
+    }
+    result.codePoint = value;
+    result.nextByte = offset + width;
+    result.valid = true;
+    return result;
+}
+
+export bool valid(string bytes) {
+    usize offset = 0;
+    while offset < bytes.length() {
+        Utf8Step step = decode(bytes, offset);
+        if !step.valid { return false; }
+        offset = step.nextByte;
+    }
+    return true;
+}
+
+string encodedByte(u32 value) { return (value as char) as string; }
+
+export string encode(u32 value) {
+    if !scalar(value) { value = 0xFFFD; }
+    if value < 0x80 { return encodedByte(value); }
+    if value < 0x800 {
+        return encodedByte(0xC0 | (value >> 6)) + encodedByte(0x80 | (value & 0x3F));
+    }
+    if value < 0x10000 {
+        return encodedByte(0xE0 | (value >> 12)) +
+               encodedByte(0x80 | ((value >> 6) & 0x3F)) +
+               encodedByte(0x80 | (value & 0x3F));
+    }
+    return encodedByte(0xF0 | (value >> 18)) +
+           encodedByte(0x80 | ((value >> 12) & 0x3F)) +
+           encodedByte(0x80 | ((value >> 6) & 0x3F)) +
+           encodedByte(0x80 | (value & 0x3F));
+}
+
+export string sanitize(string bytes) {
+    if valid(bytes) { return bytes; }
+    string result = "";
+    usize offset = 0;
+    while offset < bytes.length() {
+        Utf8Step step = decode(bytes, offset);
+        result += encode(step.codePoint);
+        offset = step.nextByte;
+    }
+    return result;
+}
+
+export usize count(string bytes) {
+    usize count = 0;
+    usize offset = 0;
+    while offset < bytes.length() {
+        Utf8Step step = decode(bytes, offset);
+        offset = step.nextByte;
+        count += 1;
+    }
+    return count;
+}
+

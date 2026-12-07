@@ -1,0 +1,16 @@
+# IRON SECTOR: a standalone Doom-inspired raycasting game written in Less.
+# Keep gameplay units separate from framebuffer pixels. One map cell is one world unit.
+export const int DOOM_WIDTH = 320;
+export const int DOOM_HEIGHT = 200;
+export const int DOOM_VIEW_HEIGHT = 168;
+export const double DOOM_CAMERA_PLANE = 0.66;
+export const double DOOM_PROJECTION = 242.4242424242;
+export const double DOOM_FIXED_STEP = 0.016666666666666666;
+export const double DOOM_PLAYER_RADIUS = 0.19;
+export const double DOOM_FAR = 28.0;
+export const int DOOM_TEXTURE = 32;
+export const int DOOM_SPRITE_HEIGHT = 48;
+export const int DOOM_SPRITE_PIXELS = 1536;
+export const int DOOM_PLAYING = 0;
+export const int DOOM_DEAD = 1;
+export const int DOOM_WON = 2;

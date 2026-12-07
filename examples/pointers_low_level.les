@@ -1,0 +1,24 @@
+# Native allocation for plain integers. malloc/free come from the C runtime.
+extern "C" {
+    void* malloc(usize bytes);
+    void free(void* memory);
+}
+
+int main() {
+    unsafe {
+        usize count = 4;
+        void* memory = malloc(count * sizeof(int));
+        if memory == null { return 1; }
+
+        int* values = memory as int*;
+        for i in 0..4 { *(values + i) = (i as int) + 1; }
+
+        int total = 0;
+        for i in 0..4 { total += *(values + i); }
+
+        free(memory);
+        memory = null;
+        values = null;
+        return total == 10 ? 0 : 2;
+    }
+}

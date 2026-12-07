@@ -1,0 +1,22 @@
+extern "runtime.numeric" {
+    # Target libm operations. Algorithms composed from them live in std.math.
+    export double ___sin(double value);
+    export double ___cos(double value);
+    export double ___tan(double value);
+    export double ___asin(double value);
+    export double ___acos(double value);
+    export double ___atan(double value);
+    export double ___sqrt(double value);
+    export double ___cbrt(double value);
+    export double ___exp(double value);
+    export double ___log(double value);
+    export double ___log2(double value);
+    export double ___log10(double value);
+    export double ___floor(double value);
+    export double ___ceil(double value);
+    export double ___round(double value);
+    export double ___trunc(double value);
+    export double ___atan2(double y, double x);
+    export double ___pow(double x, double y);
+    export double ___fmod(double x, double y);
+}

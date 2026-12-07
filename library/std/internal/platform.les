@@ -1,0 +1,41 @@
+extern "runtime.platform" {
+    # Target OS adapter. Public policy and algorithms belong to std modules.
+    export struct NativeWindow {
+        NativeWindow(int width, int height, string title, bool visible = true);
+        bool ___isOpen() const; void ___close(); void ___poll();
+        int ___width() const; int ___height() const; int ___mouseX() const; int ___mouseY() const;
+        # Relative input is active only while this window owns mouse capture.
+        bool ___hasFocus() const; bool ___isMouseCaptured() const; bool ___captureMouse(bool enabled);
+        int ___mouseDeltaX() const; int ___mouseDeltaY() const;
+        # Pixels are 0x00RRGGBB, top-to-bottom. Presentation never retains the array.
+        void ___blit(const &u32[] pixels, int sourceWidth, int sourceHeight, int x, int y, int width, int height);
+        bool ___keyDown(int key) const; bool ___keyPressed(int key) const; bool ___keyReleased(int key) const;
+        void ___clear(int red, int green, int blue);
+        void ___rect(int x, int y, int width, int height, int red, int green, int blue);
+        void ___circle(int x, int y, int radius, int red, int green, int blue);
+        void ___line(int x1, int y1, int x2, int y2, int red, int green, int blue);
+        void ___text(int x, int y, string value, int red, int green, int blue);
+        u32 ___pixel(int x, int y) const;
+        void ___present();
+    };
+
+    export struct NativeFile {
+
+        NativeFile(); NativeFile(string path, string mode);
+        bool ___isOpen() const; bool ___openMissing() const; bool ___good() const; bool ___eof() const;
+        string ___read(usize count); string? ___readLine(); usize ___write(string text);
+        bool ___seek(long offset, int origin = 0); long ___tell(); bool ___flush(); void ___close();
+
+    };
+    export string ___platformName();export u32 ___processors();export u32 ___pid();
+    export string ___workingDirectory();export bool ___changeDirectory(string path);
+    export string? ___getEnvironment(string key);export string[] ___commandLine();export void ___terminate(int code);
+    export bool ___fsExists(string path);export bool ___fsDirectory(string path);export bool ___fsCreateDirectories(string path);
+    export bool ___fsRemove(string path);export long ___fsSize(string path);export string[] ___fsList(string path);export bool ___fsRename(string fromPath,string toPath);
+    export bool ___audioPlayWav(string path, bool loop);
+    export bool ___audioStop();
+    export struct NetRequest {
+        NetRequest(string method,string url,string body,int timeoutMillis);
+        int ___status() const;u32 ___error() const;bool ___finished() const;string ___read(usize count);void ___close();
+    };
+}

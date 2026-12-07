@@ -1,0 +1,29 @@
+/build*/
+/out/
+/cmake-build*/
+/.local/
+/.idea/
+/.vscode/
+/.vs/
+/.cache/
+/.env
+/.env.*
+!/.env.example
+/CMakeFiles/
+/CMakeCache.txt
+/Testing/
+*.exe
+*.obj
+*.o
+*.dll
+*.pdb
+*.vsix
+*.generated.cpp
+*.less-cache/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+Desktop.ini
+/tests/import std.les
+/tests/import std.less

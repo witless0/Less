@@ -1,0 +1,9 @@
+import std.internal.platform as os;
+export string platform(){return os.___platformName();}
+export u32 cpuCount(){return os.___processors();}
+export u32 processId(){return os.___pid();}
+export string currentDirectory(){return os.___workingDirectory();}
+export bool setCurrentDirectory(string path){return os.___changeDirectory(path);}
+export string? environment(string key){return os.___getEnvironment(key);}
+export string[] arguments(){return os.___commandLine();}
+export void exit(int code){os.___terminate(code);}

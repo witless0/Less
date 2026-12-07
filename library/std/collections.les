@@ -1,0 +1,159 @@
+import std.hash;
+import std.internal.core;
+# A circular deque uses nullable slots so T never needs a default constructor.
+export struct Deque<T> {
+    private T?[] slots;
+    private usize first=0;private usize count=0;
+    private void grow() {
+        usize capacity=slots.size()==0?8:slots.size()*2;
+        if capacity<slots.size() {core.___panic("deque capacity overflow");}
+        T?[] next;next.resize(capacity);
+        for i in 0..count {next[i]=core.___extract(slots[(first+i)%slots.size()]);}
+        slots=core.___take(next);first=0;
+    }
+    usize size() const {return count;}
+    bool empty() const {return count==0;}
+    void clear() {slots.clear();first=0;count=0;}
+    void pushBack(T value) {if count==slots.size(){grow();}slots[(first+count)%slots.size()]=value;count+=1;}
+    void pushFront(T value) {if count==slots.size(){grow();}first=(first+slots.size()-1)%slots.size();slots[first]=value;count+=1;}
+    T popFront() {
+        if count==0 {core.___panic("pop of empty deque");}
+        T result=core.___extract(slots[first]);first=(first+1)%slots.size();count-=1;return core.___take(result);
+    }
+    T popBack() {if count==0{core.___panic("pop of empty deque");}count-=1;return core.___extract(slots[(first+count)%slots.size()]);}
+    &T at(usize index) {
+        if index>=count {core.___panic("deque index out of bounds");}
+        # coalesceRef returns a reference to the engaged slot, not a copy.
+        return core.___slot(slots[(first+index)%slots.size()]);
+    }
+};
+export struct Queue<T> {
+    private Deque<T> storage;
+    usize size() const{return storage.size();} bool empty() const{return storage.empty();}
+    void clear(){storage.clear();} void push(T value){storage.pushBack(value);} T pop(){return storage.popFront();}
+};
+export struct Stack<T> {
+    private T[] storage;
+    usize size() const{return storage.size();} bool empty() const{return storage.size()==0;}
+    void clear(){storage.clear();} void push(T value){storage.push(value);} T pop(){return storage.takeLast();}
+};
+# Binary max-heap: both insertion and extraction are O(log n).
+export struct PriorityQueue<T> {
+    private T[] storage;
+    private void swap(usize a,usize b) {T t=core.___take(storage[a]);storage[a]=core.___take(storage[b]);storage[b]=core.___take(t);}
+    usize size() const{return storage.size();} bool empty() const{return storage.size()==0;}
+    void clear(){storage.clear();}
+    void push(T value) {
+        storage.push(value);usize i=storage.size()-1;
+        while i>0 {usize parent=(i-1)/2;if !(storage[parent]<storage[i]) {break;}swap(parent,i);i=parent;}
+    }
+    T pop() {
+        if storage.size()==0 {core.___panic("pop of empty priority queue");}
+        if storage.size()==1 {return storage.takeLast();}
+        T result=core.___take(storage[0]);storage[0]=storage.takeLast();usize i=0;
+        while i<storage.size()/2 {usize child=i*2+1;
+            if child+1<storage.size() && storage[child]<storage[child+1] {child+=1;}
+            if !(storage[i]<storage[child]) {break;}swap(i,child);i=child;
+        }
+        return core.___take(result);
+    }
+    const &T peek() const {if storage.size()==0{core.___panic("peek of empty priority queue");}return storage[0];}
+};
+export struct BitSet {
+    private u64[] words;private usize length=0;
+    BitSet(usize count=0) {length=count;words.resize(count/64+(count%64==0?0:1));}
+    void set(usize index,bool value=true) {
+        if index>=length {core.___panic("bitset index out of bounds");}
+        u64 mask=(1 as u64)<<(index%64);
+        if value {words[index/64]|=mask;}else {words[index/64]&=~mask;}
+    }
+    bool get(usize index) const {if index>=length{core.___panic("bitset index out of bounds");}return (words[index/64]&((1 as u64)<<(index%64)))!=0;}
+    void clear(){for i in 0..words.size(){words[i]=0;}}
+    usize size() const{return length;}
+    usize count() const {usize result=0;for word in words {u64 bits=word;while bits!=0{bits&=bits-1;result+=1;}}return result;}
+};
+export struct RingBuffer<T> {
+    private T?[] slots;private usize first=0;private usize count=0;
+    RingBuffer(usize capacity){slots.resize(capacity);}
+    bool push(T value){if count==slots.size(){return false;}slots[(first+count)%slots.size()]=value;count+=1;return true;}
+    T? pop(){if count==0{return null;}T value=core.___extract(slots[first]);first=(first+1)%slots.size();count-=1;return core.___take(value);}
+    usize size() const{return count;}usize capacity() const{return slots.size();}
+    void clear(){for i in 0..slots.size(){slots[i]=null;}first=0;count=0;}
+};
+# Dense values plus a sparse index. Removing a key swaps the final dense value.
+export struct SparseSet<T> {
+    private usize[] sparse;private usize[] keys;private T[] dense;
+    bool contains(usize key) const{return key<sparse.size() && sparse[key]<keys.size() && keys[sparse[key]]==key;}
+    void set(usize key,T value){
+        if contains(key){dense[sparse[key]]=value;return;}
+        if key==(0xFFFFFFFFFFFFFFFF as usize){core.___panic("sparse key overflow");}
+        if key>=sparse.size(){sparse.resize(key+1);}sparse[key]=dense.size();keys.push(key);dense.push(value);
+    }
+    &T get(usize key){if !contains(key){core.___panic("missing sparse key");}return dense[sparse[key]];}
+    bool remove(usize key){
+        if !contains(key){return false;}usize index=sparse[key];usize last=dense.size()-1;
+        if index!=last {dense[index]=core.___take(dense[last]);keys[index]=keys[last];sparse[keys[index]]=index;}
+        dense.pop();keys.pop();return true;
+    }
+    usize size() const{return dense.size();}void clear(){sparse.clear();keys.clear();dense.clear();}
+    T[..] values(){return dense[0..dense.size()];}
+};
+
+export struct OrderedMap<K,V> {
+    private K[] keys;private V[] data;
+    private usize lower(K key) const {usize lo=0;usize hi=keys.size();while lo<hi{usize mid=lo+(hi-lo)/2;if keys[mid]<key{lo=mid+1;}else{hi=mid;}}return lo;}
+    bool contains(K key) const{usize i=lower(key);return i<keys.size() && !(key<keys[i]);}
+    void set(K key,V value){usize i=lower(key);if i<keys.size() && !(key<keys[i]){data[i]=value;}else{keys.insert(i,key);data.insert(i,value);}}
+    &V at(K key){usize i=lower(key);if i==keys.size() || key<keys[i]{core.___panic("missing map key");}return data[i];}
+    bool remove(K key){usize i=lower(key);if i==keys.size() || key<keys[i]{return false;}keys.removeAt(i);data.removeAt(i);return true;}
+    usize size() const{return keys.size();}void clear(){keys.clear();data.clear();}
+};
+export struct OrderedSet<T> {
+    private T[] keys;
+    private usize lower(T key) const {usize lo=0;usize hi=keys.size();while lo<hi{usize mid=lo+(hi-lo)/2;if keys[mid]<key{lo=mid+1;}else{hi=mid;}}return lo;}
+    bool contains(T value) const{usize i=lower(value);return i<keys.size() && !(value<keys[i]);}
+    bool add(T value){usize i=lower(value);if i<keys.size() && !(value<keys[i]){return false;}keys.insert(i,value);return true;}
+    bool remove(T value){usize i=lower(value);if i==keys.size() || value<keys[i]{return false;}keys.removeAt(i);return true;}
+    usize size() const{return keys.size();}void clear(){keys.clear();}
+    const &T first() const{if keys.size()==0{core.___panic("empty ordered set");}return keys[0];}
+    const &T last() const{if keys.size()==0{core.___panic("empty ordered set");}return keys[keys.size()-1];}
+};
+
+# Open addressing with tombstones and a maximum 50% occupied load.
+export struct HashMap<K,V> {
+    private K?[] keys;private V?[] data;private byte[] marks;
+    private usize count=0;private usize occupied=0;
+    private usize locate(K key) const {
+        if marks.size()==0{return 0;}usize slot=hash.hashValue(key) as usize % marks.size();usize firstHole=marks.size();
+        for probe in 0..marks.size(){
+            if marks[slot]==0{return firstHole==marks.size()?slot:firstHole;}
+            if marks[slot]==2 {if firstHole==marks.size(){firstHole=slot;}}
+            else if core.___readSlot(keys[slot])==key {return slot;}
+            slot=(slot+1)%marks.size();
+        }
+        return firstHole;
+    }
+    private void rehash(usize capacity){
+        K?[] oldKeys=core.___take(keys);V?[] oldData=core.___take(data);byte[] oldMarks=core.___take(marks);
+        keys.resize(capacity);data.resize(capacity);marks.resize(capacity);count=0;occupied=0;
+        for i in 0..oldMarks.size(){if oldMarks[i]==1{set(core.___extract(oldKeys[i]),core.___extract(oldData[i]));}}
+    }
+    void set(K key,V value){
+        if marks.size()==0 {rehash(16);}else if occupied>=marks.size()/2 {
+            if marks.size()>(9223372036854775807 as usize){core.___panic("hash capacity overflow");}rehash(marks.size()*2);
+        }
+        usize slot=locate(key);
+        if marks[slot]!=1{if marks[slot]==0{occupied+=1;}count+=1;keys[slot]=key;marks[slot]=1;}
+        data[slot]=value;
+    }
+    bool contains(K key) const{if marks.size()==0{return false;}usize slot=locate(key);return slot<marks.size() && marks[slot]==1;}
+    &V at(K key){if !contains(key){core.___panic("missing map key");}return core.___slot(data[locate(key)]);}
+    bool remove(K key){if !contains(key){return false;}usize slot=locate(key);keys[slot]=null;data[slot]=null;marks[slot]=2;count-=1;return true;}
+    usize size() const{return count;}void clear(){keys.clear();data.clear();marks.clear();count=0;occupied=0;}
+};
+export struct HashSet<T> {
+    private HashMap<T,bool> data;
+    bool add(T value){if data.contains(value){return false;}data.set(value,true);return true;}
+    bool contains(T value) const{return data.contains(value);}bool remove(T value){return data.remove(value);}
+    usize size() const{return data.size();}void clear(){data.clear();}
+};

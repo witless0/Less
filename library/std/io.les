@@ -1,0 +1,67 @@
+import std.streams;
+import std.task;
+import std.internal.core;
+import std.internal.platform;
+export struct IOResult {bool ok=false;string text="";u32 error=0;};
+export exception FileNotFound { string path; };
+export exception FileReadError { string path; u32 code; };
+export exception FileWriteError { string path; u32 code; };
+
+const u32 missingFile = 2;
+
+IOResult readTextResult(string path, usize maxBytes) {
+    FileStream file(path, "rb");
+    if !file.isOpen() { return IOResult(false, "", file.openMissing() ? missingFile : 1); }
+    defer file.close();string result="";
+    while true{
+        usize remaining=maxBytes-result.length();usize request=remaining<65536?remaining+1:65536;
+        string chunk=file.read(request);
+        if chunk.length()>remaining{return IOResult(false,"",223);}
+        result+=chunk;
+        if file.eof(){return IOResult(true,result,0);}
+        if !file.good() || chunk.length()==0{return IOResult(false,"",1);}
+    }
+}
+export IOResult readText(string path, usize maxBytes = 16777216) {
+    var result = readTextResult(path, maxBytes);
+    if result.error == missingFile { result.error = 1; }
+    return result;
+}
+
+string checkedText(string path, IOResult result) throws (FileNotFound, FileReadError) {
+    if result.error == missingFile { throw FileNotFound(path); }
+    if !result.ok { throw FileReadError(path, result.error); }
+    return result.text;
+}
+
+export string readTextChecked(string path, usize maxBytes = 16777216) throws (FileNotFound, FileReadError) {
+    return checkedText(path, readTextResult(path, maxBytes));
+}
+
+# The worker owns its input, so cancelling the waiting task cannot invalidate it.
+export async string readTextAsync(new string path, usize maxBytes = 16777216)
+    throws (FileNotFound, FileReadError) {
+    var worker = core.___background<IOResult>([new path, new maxBytes]() -> readTextResult(path, maxBytes));
+    while !worker.___ready() { await task.delay(0.001); }
+    return checkedText(path, worker.___get());
+}
+export IOResult writeText(string path,string text,bool append=false){
+    FileStream file(path,append?"ab":"wb");if !file.isOpen(){return IOResult(false,"",1);}
+    defer file.close();
+    if file.write(text)!=text.length() || !file.flush(){return IOResult(false,"",1);}
+    return IOResult(true,"",0);
+}
+
+export async void writeTextAsync(new string path, new string text, bool append = false) throws FileWriteError {
+    var worker = core.___background<IOResult>([new path, new text, new append]() -> writeText(path, text, append));
+    while !worker.___ready() { await task.delay(0.001); }
+    var result = worker.___get();
+    if !result.ok { throw FileWriteError(path, result.error); }
+}
+export bool exists(string path){return platform.___fsExists(path);}
+export bool isDirectory(string path){return platform.___fsDirectory(path);}
+export bool createDirectories(string path){return platform.___fsCreateDirectories(path);}
+export bool remove(string path){return platform.___fsRemove(path);}
+export long fileSize(string path){return platform.___fsSize(path);}
+export string[] listDirectory(string path){return platform.___fsList(path);}
+export bool rename(string fromPath,string toPath){return platform.___fsRename(fromPath,toPath);}

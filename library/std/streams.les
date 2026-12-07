@@ -1,0 +1,44 @@
+import std.internal.platform;
+import std.internal.core;
+string streamBytes(string value,usize first,usize last){
+    string result="";for i in first..last{result+=value[i] as string;}return result;
+}
+export struct MemoryStream {
+    private string data="";private usize position=0;
+    MemoryStream(){}MemoryStream(string initial){data=initial;}
+    string read(usize count){
+        usize remaining=data.length()-position;if count>remaining{count=remaining;}
+        string result=streamBytes(data,position,position+count);position+=count;return result;
+    }
+    usize write(string text){
+        if text.length()>(0xFFFFFFFFFFFFFFFF as usize)-position{core.___panic("stream size overflow");}
+        usize end=position+text.length();
+        string result=streamBytes(data,0,position)+text;
+        if end<data.length(){result+=streamBytes(data,end,data.length());}
+        data=result;position=end;return text.length();
+    }
+    bool seek(usize offset){if offset>data.length(){return false;}position=offset;return true;}
+    usize tell() const{return position;}usize size() const{return data.length();}
+    bool eof() const{return position==data.length();}string text() const{return data;}
+    void clear(){data="";position=0;}
+};
+export struct FileStream {
+    private NativeFile file;
+    FileStream(){}FileStream(string path,string mode){file=NativeFile(path,mode);}
+    bool isOpen() const{return file.___isOpen();}bool good() const{return file.___good();}bool eof() const{return file.___eof();}
+    bool openMissing() const{return file.___openMissing();}
+    string read(usize count){return file.___read(count);}
+    string? readLine(){
+        string result="";
+        while true{
+            string octet=file.___read(1);
+            if octet.length()==0{if result.length()==0{return null;}break;}
+            if octet[0]=='\n'{break;}result+=octet;
+        }
+        if result.length()>0 && result[result.length()-1]=='\r'{result=streamBytes(result,0,result.length()-1);}
+        return result;
+    }
+    usize write(string text){return file.___write(text);}
+    bool seek(long offset,int origin=0){return file.___seek(offset,origin);}
+    long tell(){return file.___tell();}bool flush(){return file.___flush();}void close(){file.___close();}
+};

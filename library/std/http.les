@@ -1,0 +1,29 @@
+import std.task;
+import std.internal.platform;
+import std.internal.core;
+export struct Response {
+    int status=0;string body="";u32 error=0;
+    bool ok() const{return error==0 && status>=200 && status<300;}
+};
+export Response request(string method,string url,string body,int timeoutMillis=15000,usize maxBytes=16777216){
+    if timeoutMillis<=0 || body.length()>(0xFFFFFFFF as usize){return Response(0,"",87);}
+    NetRequest connection(method,url,body,timeoutMillis);defer connection.___close();
+    if connection.___error()!=0{return Response(0,"",connection.___error());}
+    string result="";
+    while !connection.___finished(){
+        string chunk=connection.___read(8192);
+        if connection.___error()!=0{return Response(0,"",connection.___error());}
+        if chunk.length()>maxBytes-result.length(){return Response(0,"",223);}
+        result+=chunk;
+    }
+    return Response(connection.___status(),result,0);
+}
+export Response get(string url,int timeoutMillis=15000,usize maxBytes=16777216){return request("GET",url,"",timeoutMillis,maxBytes);}
+export Response post(string url,string body,int timeoutMillis=15000,usize maxBytes=16777216){return request("POST",url,body,timeoutMillis,maxBytes);}
+export async Response getAsync(new string url,int timeoutMillis=15000,usize maxBytes=16777216){
+    # The runtime primitive starts a worker with an owning closure. HTTP policy,
+    # bounded reads and result construction remain in the Less request() above.
+    var worker=core.___background<Response>([new url,new timeoutMillis,new maxBytes]()->request("GET",url,"",timeoutMillis,maxBytes));
+    while !worker.___ready(){await task.delay(0.001);}
+    return worker.___get();
+}

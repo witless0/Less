@@ -1,0 +1,66 @@
+import std.internal.core;
+import std.math;
+export double now() { return core.___monotonic(); }
+export long unixMillis() { return core.___wallMillis(); }
+export void sleep(double seconds) {
+    if !math.isFinite(seconds) || seconds<0 || seconds>31536000 { core.___panic("invalid sleep duration"); }
+    core.___sleepSeconds(seconds);
+}
+export struct Stopwatch {
+    private double started=core.___monotonic();
+    void reset() { started=core.___monotonic(); }
+    double elapsed() const { return core.___monotonic()-started; }
+};
+export struct FrameClock {
+    private double last=core.___monotonic();
+    private double accumulator=0;
+    private double step=0.016666666666666666;
+    FrameClock(double fixedStep=0.016666666666666666) {
+        if !math.isFinite(fixedStep) || fixedStep<=0 { core.___panic("invalid fixed time step"); } step=fixedStep;
+    }
+    double tick() { double n=core.___monotonic(); double d=math.min(n-last,0.25); last=n; accumulator+=d; return d; }
+    bool consumeStep() { if accumulator<step { return false; } accumulator-=step; return true; }
+    double alpha() const { return accumulator/step; }
+    double fixedDelta() const { return step; }
+};
+
+export struct FrameStats {
+    usize count;
+    double meanSeconds;
+    double p95Seconds;
+    double maxSeconds;
+};
+
+export struct FrameProfiler {
+    private double[120] samples;
+    private usize count = 0;
+    private usize next = 0;
+
+    bool record(double seconds) {
+        if !math.isFinite(seconds) || seconds < 0 { return false; }
+        samples[next] = seconds;
+        next = (next + 1) % samples.length();
+        if count < samples.length() { count += 1; }
+        return true;
+    }
+
+    void reset() { count = 0; next = 0; }
+
+    FrameStats stats() const {
+        if count == 0 { return FrameStats(0, 0, 0, 0); }
+        double[120] sorted;
+        double mean = 0.0;
+        for i in 0..count {
+            double sample = samples[i];
+            mean += sample / (count as double);
+            usize j = i;
+            while j > 0 && sorted[j - 1] > sample {
+                sorted[j] = sorted[j - 1];
+                j -= 1;
+            }
+            sorted[j] = sample;
+        }
+        usize percentile = (count * 95 + 99) / 100 - 1;
+        return FrameStats(count, mean, sorted[percentile], sorted[count - 1]);
+    }
+};

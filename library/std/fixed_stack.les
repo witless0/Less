@@ -1,0 +1,31 @@
+import std.internal.core;
+
+# Inline storage for short worklists. Null slots do not construct T.
+export struct FixedStack32<T> {
+    private T?[32] slots;
+    private usize count = 0;
+
+    usize size() const { return count; }
+    usize capacity() const { return 32; }
+    bool empty() const { return count == 0; }
+
+    bool push(T value) {
+        if count == 32 { return false; }
+        slots[count] = value;
+        count += 1;
+        return true;
+    }
+
+    T? pop() {
+        if count == 0 { return null; }
+        count -= 1;
+        return core.___extract(slots[count]);
+    }
+
+    void clear() {
+        while count > 0 {
+            count -= 1;
+            slots[count] = null;
+        }
+    }
+};

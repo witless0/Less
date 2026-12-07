@@ -1,0 +1,13 @@
+exception InvalidNumber { int value; };
+
+int parse(int value) throws InvalidNumber {
+    if value < 0 { throw InvalidNumber(value); }
+    return value;
+}
+
+int main() {
+    catch (InvalidNumber error) {
+        return -error.value;
+    };
+    return parse(-7);
+}

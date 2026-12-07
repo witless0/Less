@@ -1,0 +1,239 @@
+import std.internal.core;
+import std.memory;
+# A live registry is found by world ID, so saved Entity values never retain a
+# pointer into a destroyed World. Registry slots may be reused with a new ID.
+struct EcsRegistry {u64 identity=0;u32[] generation;bool[] active;u32[] free;usize count=0;};
+EcsRegistry[] registries;
+abstract class EcsObserver {
+    EcsObserver* previous=null;EcsObserver* next=null;
+    abstract void invalidate(u64 world,u64 id,bool wholeWorld);
+    virtual ~EcsObserver() {}
+};
+EcsObserver* observers=null;
+void ecsAttach(EcsObserver* observer){unsafe{
+    (*observer).next=observers;if observers!=null{(*observers).previous=observer;}observers=observer;
+}}
+void ecsDetach(EcsObserver* observer){unsafe{
+    if (*observer).previous!=null{(*(*observer).previous).next=(*observer).next;}else{observers=(*observer).next;}
+    if (*observer).next!=null{(*(*observer).next).previous=(*observer).previous;}
+}}
+void ecsInvalidate(u64 world,u64 id,bool wholeWorld){
+    EcsObserver* observer=observers;
+    while observer!=null{unsafe{EcsObserver* next=(*observer).next;(*observer).invalidate(world,id,wholeWorld);observer=next;}}
+}
+export struct Entity {
+    u64 id=0;u64 world=0;
+    bool alive() const{
+        for i in 0..registries.size(){if registries[i].identity==world && world!=0{
+            u32 index=id as u32;return index<registries[i].active.size() && registries[i].active[index] && registries[i].generation[index]==(id>>32) as u32;
+        }}return false;
+    }
+    bool operator==(Entity other) const{return id==other.id && world==other.world;}
+};
+export class World {
+    private usize slot=0;private u64 identity=0;
+    World(){
+        identity=core.___identity();slot=registries.size();
+        for i in 0..registries.size(){if registries[i].identity==0{slot=i;break;}}
+        if slot==registries.size(){registries.push(EcsRegistry());}registries[slot].identity=identity;
+    }
+    private World(const &World source) {}
+    ~World(){ecsInvalidate(identity,0,true);registries[slot]=EcsRegistry();}
+    Entity create(){
+        u32 index=0;
+        if registries[slot].free.size()==0{
+            if registries[slot].active.size()>=(0xFFFFFFFF as usize){core.___panic("entity capacity exceeded");}
+            index=registries[slot].active.size() as u32;registries[slot].active.push(false);registries[slot].generation.push(1);
+        }else{index=registries[slot].free.takeLast();}
+        registries[slot].active[index]=true;registries[slot].count+=1;
+        return Entity((index as u64)|((registries[slot].generation[index] as u64)<<32),identity);
+    }
+    bool alive(Entity entity) const{return entity.world==identity && entity.alive();}
+    bool destroy(Entity entity) invalidates(ComponentStore) {
+        if !alive(entity){return false;}u32 index=entity.id as u32;registries[slot].active[index]=false;registries[slot].count-=1;
+        if registries[slot].generation[index]!=(0xFFFFFFFF as u32){registries[slot].generation[index]+=1;registries[slot].free.push(index);}
+        ecsInvalidate(identity,entity.id,false);return true;
+    }
+    usize size() const{return registries[slot].count;}
+};
+export class WorldCommands {
+    private Entity[] pending;
+
+    bool destroyLater(Entity entity) {
+        if !entity.alive() { return false; }
+        pending.push(entity);
+        return true;
+    }
+
+    usize apply(World& world) invalidates(ComponentStore) {
+        usize destroyed = 0;
+        Entity[] otherWorlds;
+        for entity in pending {
+            if world.destroy(entity) { destroyed += 1; }
+            else if entity.alive() { otherWorlds.push(entity); }
+        }
+        pending = otherWorlds;
+        return destroyed;
+    }
+};
+
+export struct ComponentAccess {
+    u64 resource;
+    bool write;
+};
+
+export struct SystemSpec {
+    string name;
+    ComponentAccess[] accesses;
+    string[] after;
+};
+
+export struct SystemBatch { usize[] systems; };
+export exception SystemPlanError { string system; string dependency; string reason; };
+
+bool conflicts(const ComponentAccess[]& left, const ComponentAccess[]& right) {
+    for a in left {
+        for b in right {
+            if a.resource == b.resource && (a.write || b.write) { return true; }
+        }
+    }
+    return false;
+}
+
+SystemPlanError describeCycle(const SystemSpec[]& systems, const usize[][]& dependencies,
+                              const bool[]& complete) {
+    usize current = 0;
+    while complete[current] { current += 1; }
+    bool[] seen;
+    for i in 0..systems.length() { seen.push(false); }
+    while true {
+        seen[current] = true;
+        for dependency in dependencies[current] {
+            if complete[dependency] { continue; }
+            if seen[dependency] {
+                return SystemPlanError(systems[current].name, systems[dependency].name, "cyclic system dependencies");
+            }
+            current = dependency;
+            break;
+        }
+    }
+}
+
+# Build a deterministic plan from declared accesses. Only the previous
+# batches can satisfy dependencies, so members of one batch may run together.
+export SystemBatch[] planSystems(const SystemSpec[]& systems) throws SystemPlanError {
+    [string:usize] index;
+    for i in 0..systems.length() {
+        const string& name = systems[i].name;
+        if name.length() == 0 { throw SystemPlanError(name, "", "empty system name"); }
+        if index.contains(name) { throw SystemPlanError(name, "", "duplicate system name"); }
+        index[name] = i;
+    }
+    usize[][] dependencies;
+    for system in systems {
+        usize[] incoming;
+        for dependency in system.after {
+            if !index.contains(dependency) {
+                throw SystemPlanError(system.name, dependency, "unknown system dependency");
+            }
+            incoming.push(index[dependency]);
+        }
+        dependencies.push(incoming);
+    }
+
+    bool[] complete;
+    for i in 0..systems.length() { complete.push(false); }
+    usize remaining = systems.length();
+    SystemBatch[] plan;
+    while remaining > 0 {
+        usize[] batch;
+        for i in 0..systems.length() {
+            if complete[i] { continue; }
+            bool ready = true;
+            for dependency in dependencies[i] {
+                if !complete[dependency] { ready = false; break; }
+            }
+            if !ready { continue; }
+            for selected in batch {
+                if conflicts(systems[i].accesses, systems[selected].accesses) { ready = false; break; }
+            }
+            if ready { batch.push(i); }
+        }
+        if batch.length() == 0 {
+            throw describeCycle(systems, dependencies, complete);
+        }
+        for i in batch { complete[i] = true; remaining -= 1; }
+        plan.push(SystemBatch(core.___take(batch)));
+    }
+    return plan;
+}
+
+export class ComponentStore<T> extends EcsObserver {
+    private u64 accessIdentity=core.___identity();
+    private Entity[] ids;private T[] data;
+    private [(u64, u64):usize] positions;
+    private usize locate(Entity entity) const {
+        var key = (entity.world, entity.id);
+        return positions.contains(key) ? positions[key] : ids.size();
+    }
+    private void eraseAt(usize index) {
+        positions.erase((ids[index].world, ids[index].id));
+        data.removeAt(index);
+        ids.removeAt(index);
+        for i in index..ids.size() {
+            positions[(ids[i].world, ids[i].id)] = i;
+        }
+    }
+    ComponentStore(){unsafe ecsAttach((&this) as EcsObserver*);}
+    private ComponentStore(const &ComponentStore<T> source) {}
+    ~ComponentStore(){unsafe ecsDetach((&this) as EcsObserver*);}
+    override void invalidate(u64 world,u64 id,bool wholeWorld){
+        if !wholeWorld {
+            usize index = locate(Entity(id, world));
+            if index < ids.size() { eraseAt(index); }
+            return;
+        }
+        usize i = 0;
+        while i < ids.size() {
+            if ids[i].world == world { eraseAt(i); }
+            else { i += 1; }
+        }
+    }
+    bool set(Entity entity,T value){
+        if !entity.alive(){return false;}usize i=locate(entity);
+        if i==ids.size(){
+            positions[(entity.world, entity.id)] = i;
+            ids.push(entity);data.push(value);
+        }else{data[i]=value;}return true;
+    }
+    bool contains(Entity entity) const{return entity.alive() && locate(entity)<ids.size();}
+    &T get(Entity entity){if !contains(entity){core.___panic("missing component or stale entity");}return data[locate(entity)];}
+    const T& get(Entity entity) const {
+        if !contains(entity) { core.___panic("missing component or stale entity"); }
+        return data[locate(entity)];
+    }
+    bool remove(Entity entity){usize i=locate(entity);if i==ids.size(){return false;}eraseAt(i);return true;}
+    usize size() const{return data.size();}
+    ComponentAccess readAccess() const { return ComponentAccess(accessIdentity, false); }
+    ComponentAccess writeAccess() const { return ComponentAccess(accessIdentity, true); }
+    void clear(){
+        for entity in ids { positions.erase((entity.world, entity.id)); }
+        data.clear();ids.clear();
+    }
+    Entity[] entities() const{return ids;}
+    void each<F>(F callback){
+        # Snapshot identities and clone each payload before calling user code.
+        Entity[] snapshot=ids;
+        for i in 0..snapshot.size(){if contains(snapshot[i]){T value=memory.copy(data[locate(snapshot[i])]);callback(snapshot[i],value);}}
+    }
+    void eachJoined<U, F>(ComponentStore<U> other, F callback) const {
+        Entity[] snapshot = ids;
+        for entity in snapshot {
+            if contains(entity) && other.contains(entity) {
+                T left = memory.copy(get(entity));
+                U right = memory.copy(other.get(entity));
+                callback(entity, left, right);
+            }
+        }
+    }
+};

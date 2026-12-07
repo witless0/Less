@@ -1,0 +1,45 @@
+{
+  "name": "less-language-tools",
+  "displayName": "Less Programming Language",
+  "description": "IntelliSense, navigation, signatures and diagnostics for the native Less programming language (.les and .lss).",
+  "version": "0.4.0",
+  "publisher": "less-language",
+  "private": true,
+  "license": "MIT",
+  "engines": { "vscode": "^1.96.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "keywords": ["less", "les", "compiler", "intellisense", "language server"],
+  "main": "./dist/extension.cjs",
+  "activationEvents": ["onLanguage:less-lang", "onCommand:lessLanguage.restartServer"],
+  "capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "Code intelligence remains available; compiler execution and build commands require workspace trust." }, "virtualWorkspaces": false },
+  "contributes": {
+    "languages": [{ "id": "less-lang", "aliases": ["Less (Programming Language)", "les"], "extensions": [".les", ".lss"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "less-lang", "scopeName": "source.less-lang", "path": "./syntaxes/less.tmLanguage.json" }],
+    "snippets": [{ "language": "less-lang", "path": "./snippets/less.json" }],
+    "commands": [
+      { "command": "lessLanguage.restartServer", "title": "Less: Restart Language Server" },
+      { "command": "lessLanguage.checkFile", "title": "Less: Check Current File" },
+      { "command": "lessLanguage.buildFile", "title": "Less: Build Current File" },
+      { "command": "lessLanguage.showOutput", "title": "Less: Show Language Server Output" }
+    ],
+    "configuration": { "title": "Less Programming Language", "properties": {
+      "lessLanguage.compilerPath": { "type": "string", "default": "", "scope": "resource", "description": "Path to lessc.exe. Empty searches build/lessc.exe, cmake-build-debug/lessc.exe and PATH in a trusted workspace." },
+      "lessLanguage.backendPath": { "type": "string", "default": "", "scope": "resource", "description": "Optional path to g++ or another backend supported by lessc." },
+      "lessLanguage.includePaths": { "type": "array", "items": { "type": "string" }, "default": [], "scope": "resource", "description": "Module roots. Relative paths use the workspace folder. Supports ${workspaceFolder}. Workspace library/ and the bundled standard library are also searched." },
+      "lessLanguage.diagnostics.mode": { "type": "string", "enum": ["onSave", "off"], "default": "onSave", "scope": "resource", "description": "Run full lessc --check on saved files. Frontend analysis supplies types and diagnostics for unsaved buffers in trusted workspaces." },
+      "lessLanguage.diagnostics.timeout": { "type": "integer", "minimum": 1000, "maximum": 60000, "default": 15000, "scope": "resource", "description": "Compiler check timeout in milliseconds." },
+      "lessLanguage.completion.autoImports": { "type": "boolean", "default": true, "scope": "resource", "description": "Suggest exported workspace and standard-library symbols with an import edit." },
+      "lessLanguage.inlayHints.enabled": { "type": "boolean", "default": true, "scope": "resource", "description": "Show inferred variable types and parameter names." },
+      "lessLanguage.index.maxFiles": { "type": "integer", "minimum": 100, "maximum": 20000, "default": 5000, "description": "Maximum indexed source files. Build folders, dependencies and symbolic links are excluded." }
+    }},
+    "configurationDefaults": { "[less-lang]": { "editor.quickSuggestions": { "other": "on", "comments": "off", "strings": "off" }, "editor.wordBasedSuggestions": "off", "editor.semanticHighlighting.enabled": true, "editor.suggest.snippetsPreventQuickSuggestions": false } },
+    "taskDefinitions": [{ "type": "less", "required": ["file"], "properties": { "file": { "type": "string" } } }]
+  },
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test test/*.test.cjs",
+    "package": "node scripts/build.cjs && vsce package --no-dependencies --allow-missing-repository -o ../../build/less-language-tools-0.4.0.vsix"
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1", "vscode-languageserver": "^9.0.1", "vscode-languageserver-textdocument": "^1.0.12" },
+  "devDependencies": { "@vscode/vsce": "^3.6.0", "esbuild": "^0.25.0" }
+}

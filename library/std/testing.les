@@ -1,0 +1,8 @@
+import std.internal.core;
+import std.math;
+export void expect(bool condition) { if !condition { core.___panic("test expectation failed"); } }
+export void expectEqual<T>(T actual,T expected) { if !(actual==expected) { core.___panic("test equality failed"); } }
+export void expectNear(double actual,double expected,double epsilon=0.000001) {
+    if !math.approximately(actual,expected,epsilon) { core.___panic("test near expectation failed"); }
+}
+export void fail(string message) { core.___panic(message); }

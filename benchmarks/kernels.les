@@ -1,0 +1,46 @@
+import std.time;
+import std.console;
+import std.system;
+
+u32 mix(u32 value) {
+    value = value ^^ (value >> 16);
+    value *= 0x7FEB352D as u32;
+    return value ^^ (value >> 15);
+}
+
+int main() {
+    var args = system.arguments();
+    if args.length() != 2 { return 2; }
+    bool grid = args[1] == "grid";
+    bool textMode = args[1] == "text";
+    if !grid && !textMode && args[1] != "scalar" { return 2; }
+    string bytes = "";
+    if textMode {
+        for i in 0..4096 { bytes += ((mix(i as u32) & 255) as char) as string; }
+    }
+    u32[4096] cells;
+    for i in 0..4096 { cells[i] = mix(i as u32); }
+    u32 checksum = 1;
+    double started = time.now();
+    if grid {
+        for pass in 0..8192 {
+            for i in 0..4096 {
+                usize neighbor = (i + 31) & 4095;
+                cells[i] = mix(cells[i] + cells[neighbor]);
+                checksum += cells[i];
+            }
+        }
+    } else if textMode {
+        for pass in 0..8192 {
+            for i in 0..bytes.length() {
+                checksum = mix(checksum + (bytes[i] as u32));
+            }
+        }
+    } else {
+        for i in 0..33554432 { checksum = mix(checksum + (i as u32)); }
+    }
+    double elapsed = time.now() - started;
+    console.writeLine(checksum as string);
+    console.writeLine(elapsed as string);
+    return 0;
+}

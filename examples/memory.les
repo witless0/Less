@@ -1,0 +1,34 @@
+import std.memory;
+import std.vector;
+
+export type Vec2f = Vector2<float>;
+
+int destroyed = 0;
+class Resource {
+    int value;
+    Resource(int initial) { value = initial; }
+    ~Resource() { destroyed += 1; }
+};
+
+# Linked node with explicit object lifetime.
+struct Node<T> {
+    T value;
+    this* next;
+};
+
+int main() {
+    Resource resource(7);
+    Node<Resource>* node = unsafe memory.create<Node<Resource>>(resource);
+    if node == null { return 1; }
+    int saved = unsafe (*node).value.value;
+    unsafe memory.dispose(node);
+    if saved != 7 || destroyed != 1 { return 2; }
+
+    Vec2f* vector = unsafe memory.allocate<Vec2f>();
+    if vector == null { return 3; }
+    unsafe memory.construct<Vec2f>(vector, 3.0f, 4.0f);
+    bool correct = unsafe (*vector).x == 3.0f && (*vector).y == 4.0f;
+    unsafe memory.destroy(vector);
+    unsafe memory.deallocate(vector);
+    return correct ? 0 : 4;
+}

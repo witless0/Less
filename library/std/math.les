@@ -1,0 +1,55 @@
+import std.internal.numeric;
+import std.internal.core;
+export const double pi = 3.14159265358979323846;
+export const double tau = 6.28318530717958647692;
+export const double e = 2.71828182845904523536;
+export double sin(double value) { return numeric.___sin(value); }
+export double cos(double value) { return numeric.___cos(value); }
+export double tan(double value) { return numeric.___tan(value); }
+export double asin(double value) { return numeric.___asin(value); }
+export double acos(double value) { return numeric.___acos(value); }
+export double atan(double value) { return numeric.___atan(value); }
+export double sqrt(double value) { return numeric.___sqrt(value); }
+export double cbrt(double value) { return numeric.___cbrt(value); }
+export double exp(double value) { return numeric.___exp(value); }
+export double log(double value) { return numeric.___log(value); }
+export double log2(double value) { return numeric.___log2(value); }
+export double log10(double value) { return numeric.___log10(value); }
+export double floor(double value) { return numeric.___floor(value); }
+export double ceil(double value) { return numeric.___ceil(value); }
+export double round(double value) { return numeric.___round(value); }
+export double trunc(double value) { return numeric.___trunc(value); }
+export double atan2(double y, double x) { return numeric.___atan2(y, x); }
+export double pow(double x, double y) { return numeric.___pow(x, y); }
+export double fmod(double x, double y) { return numeric.___fmod(x, y); }
+export double abs(double value) { return value < 0 ? -value : value; }
+export double min(double x, double y) { return y < x ? y : x; }
+export double max(double x, double y) { return x < y ? y : x; }
+export bool isNaN(double value) { return value != value; }
+export bool isFinite(double value) { return value >= -1.7976931348623157e308 && value <= 1.7976931348623157e308; }
+export double clamp(double value, double minimum, double maximum) {
+    if minimum > maximum { core.___panic("invalid clamp bounds"); }
+    return value < minimum ? minimum : value > maximum ? maximum : value;
+}
+export double lerp(double a, double b, double alpha) {
+    # Opposite signs: weighted terms cannot overflow when alpha is in [0, 1].
+    if (a <= 0 && b >= 0) || (a >= 0 && b <= 0) { return (1-alpha)*a+alpha*b; }
+    if alpha == 1 { return b; }
+    double value=a+alpha*(b-a);
+    return (alpha>1)==(b>a) ? max(b,value) : min(b,value);
+}
+export double sign(double value) { return value > 0 ? 1 : value < 0 ? -1 : 0; }
+export double radians(double degrees) { return degrees * (pi/180); }
+export double degrees(double radians) { return radians * (180/pi); }
+export bool approximately(double a, double b, double epsilon=0.000001) { return epsilon>=0 && abs(a-b)<=epsilon; }
+export double smoothstep(double edge0, double edge1, double value) {
+    if edge0>=edge1 { core.___panic("invalid smoothstep edges"); }
+    double t=clamp((value-edge0)/(edge1-edge0),0,1); return t*t*(3-2*t);
+}
+export double inverseLerp(double a, double b, double value) {
+    if a==b { core.___panic("inverseLerp has equal endpoints"); } return (value-a)/(b-a);
+}
+export double moveTowards(double current,double target,double maxDelta) {
+    if maxDelta<0 { core.___panic("negative movement delta"); }
+    return abs(target-current)<=maxDelta ? target : current+sign(target-current)*maxDelta;
+}

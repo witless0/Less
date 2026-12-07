@@ -1,0 +1,57 @@
+import doom.config;
+import std.math;
+import std.io;
+
+export struct DoomBillboard {
+    double x; double y; double width; double height; double elevation;
+    double depth; int kind; int animation; bool hurt;
+};
+
+# The framebuffer is a separate mutable resource. No render function writes into
+# authoritative game state, and no native call retains a pointer to these arrays.
+export class DoomFrame {
+    DoomBillboard[] billboards;
+    u32[] pixels;
+    double[] depth;
+    u32[] walls;
+    u32[] sprites;
+    double cameraX=0; double cameraY=0; double directionX=1; double directionY=0;
+    int horizon=84;
+
+    DoomFrame() {
+        billboards.reserve(96);
+        pixels.resize(64000); depth.resize(320);
+        walls.resize(6144); sprites.resize(27648);
+    }
+    void put(int x,int y,u32 color) {
+        if x>=0 && y>=0 && x<DOOM_WIDTH && y<DOOM_HEIGHT {pixels[y*DOOM_WIDTH+x]=color;}
+    }
+    void rect(int x,int y,int width,int height,u32 color) {
+        int left=math.max(0,x) as int; int top=math.max(0,y) as int;
+        int right=math.min(DOOM_WIDTH,x+width) as int; int bottom=math.min(DOOM_HEIGHT,y+height) as int;
+        for row in top..bottom {for column in left..right {pixels[row*DOOM_WIDTH+column]=color;}}
+    }
+    bool savePPM(string path) const {
+        # PPM is intentionally tiny and dependency-free. Strings preserve raw bytes,
+        # so the same IO API can write binary RGB data without a native image codec.
+        string image="P6\n320 200\n255\n";
+        for i in 0..pixels.length() {
+            u32 color=pixels[i];
+            image+=(((color>>16)&255) as char) as string;
+            image+=(((color>>8)&255) as char) as string;
+            image+=((color&255) as char) as string;
+        }
+        var result=io.writeText(path,image);
+        return result.ok;
+    }
+};
+
+export u32 doomRGB(int red,int green,int blue) {
+    return ((red as u32)<<16)|((green as u32)<<8)|(blue as u32);
+}
+export u32 doomShade(u32 color,double amount) {
+    int r=(((color>>16)&255) as double)*amount as int;
+    int g=(((color>>8)&255) as double)*amount as int;
+    int b=((color&255) as double)*amount as int;
+    return doomRGB(r,g,b);
+}

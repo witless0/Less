@@ -1,0 +1,85 @@
+import doom.level;
+import doom.config;
+import std.math;
+
+# distance is the ray parameter t in origin + t * direction. For unit-length
+# gameplay rays this is world distance; camera rays intentionally preserve depth.
+# u is the horizontal texture coordinate, clamped into the half-open [0,1) range.
+export struct DoomRayHit {
+    bool hit=false;
+    double distance=28;
+    double u=0;
+    int material=0; int side=0; int cellX=0; int cellY=0;
+};
+
+DoomRayHit doomDoorIntersection(DoomLevel level,double ox,double oy,double dx,double dy,
+                               int x,int y,double entry,double exit) {
+    DoomRayHit result;
+    bool vertical=level.verticalDoor(x,y);
+    double direction=vertical?dx:dy;
+    if math.abs(direction)<0.0000001 {return result;}
+    double distance=((vertical?x+0.5:y+0.5)-(vertical?ox:oy))/direction;
+    double across=(vertical?oy+distance*dy:ox+distance*dx)-(vertical?y:x);
+    if distance<entry-0.0001 || distance>exit+0.0001 || across<0 || across>=1 || across<level.opening(x,y) {return result;}
+    double coordinate=across-level.opening(x,y);
+    int side=vertical?0:1;
+    if (side==0 && dx>0) || (side==1 && dy<0) {coordinate=1-coordinate;}
+    result.hit=true;result.distance=math.max(distance,0.001);result.material=4;result.side=side;
+    result.u=math.clamp(coordinate,0,0.99999);result.cellX=x;result.cellY=y;
+    return result;
+}
+
+# DDA traverses grid boundaries instead of sampling arbitrary distances. The ray
+# need not be normalized: dir + cameraPlane * screenX yields perpendicular depth,
+# which is exactly what projection and the sprite Z-buffer require (no fish-eye).
+export DoomRayHit doomCast(DoomLevel level,double ox,double oy,double dx,double dy,double limit=28) {
+    DoomRayHit result;
+    result.distance=limit;
+    if math.abs(dx)+math.abs(dy)<0.0000001 {return result;}
+    int x=math.floor(ox) as int; int y=math.floor(oy) as int;
+    double deltaX=math.abs(dx)<0.0000001?1000000:math.abs(1/dx);
+    double deltaY=math.abs(dy)<0.0000001?1000000:math.abs(1/dy);
+    int stepX=dx<0?-1:1; int stepY=dy<0?-1:1;
+    double sideX=dx<0?(ox-x)*deltaX:(x+1-ox)*deltaX;
+    double sideY=dy<0?(oy-y)*deltaY:(y+1-oy)*deltaY;
+    # A player may stand inside the empty half of a doorway. Test that starting
+    # cell before crossing a grid boundary, or its center panel would disappear
+    # at close range and shots could pass through it from within the same cell.
+    int starting=level.tile(x,y);
+    if starting==4 {
+        var door=doomDoorIntersection(level,ox,oy,dx,dy,x,y,0,math.min(limit,math.min(sideX,sideY)));
+        if door.hit {return door;}
+    }else if starting!=0 {
+        result.hit=true;result.distance=0.001;result.material=starting;result.cellX=x;result.cellY=y;
+        return result;
+    }
+    for iteration in 0..96 {
+        double distance=0; int side=0;
+        if sideX<sideY {distance=sideX; sideX+=deltaX; x+=stepX;}
+        else {distance=sideY; sideY+=deltaY; y+=stepY; side=1;}
+        if distance>limit {return result;}
+        int material=level.tile(x,y);
+        if material!=0 {
+            double coordinate=side==0?oy+distance*dy:ox+distance*dx;
+            coordinate-=math.floor(coordinate);
+            if material==4 {
+                var door=doomDoorIntersection(level,ox,oy,dx,dy,x,y,distance,math.min(limit,math.min(sideX,sideY)));
+                if door.hit {return door;}
+                continue;
+            }
+            if (side==0 && dx>0) || (side==1 && dy<0) {coordinate=1-coordinate;}
+            result.hit=true; result.distance=math.max(distance,0.001);
+            result.u=math.clamp(coordinate,0,0.99999); result.material=material;
+            result.side=side; result.cellX=x; result.cellY=y;
+            return result;
+        }
+    }
+    return result;
+}
+
+export bool doomVisible(DoomLevel level,double x0,double y0,double x1,double y1) {
+    double dx=x1-x0; double dy=y1-y0; double length=math.sqrt(dx*dx+dy*dy);
+    if length<0.001 {return true;}
+    var hit=doomCast(level,x0,y0,dx/length,dy/length,length);
+    return !hit.hit || hit.distance>=length-0.03;
+}

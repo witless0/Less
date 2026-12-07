@@ -1,0 +1,19 @@
+void setZeroMoveSpeed(int* speed) {
+    unsafe *speed = 0;
+}
+
+int readValue(int* pointer) {
+    unsafe return *pointer;
+}
+
+int main() {
+    int speed = 5;
+    unsafe setZeroMoveSpeed(&speed);
+    if speed != 0 { return 1; }
+
+    unsafe int* pointer = &speed;
+    unsafe *pointer = 7;
+    var result = unsafe readValue(pointer);
+    var direct = unsafe *pointer;
+    return result == 7 && direct == 7 ? 0 : 2;
+}

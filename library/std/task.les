@@ -1,0 +1,203 @@
+import std.internal.coroutines;
+import std.internal.core;
+import std.math;
+# Export the same Task type that the language provides without imports.
+extern "runtime.coroutines" {
+    export struct Task<T> {
+        bool ___ready() const as ready;
+        void ___start() as start;
+        T ___get() as get;
+        void ___cancel() as cancel;
+    };
+}
+void checkDelay(double seconds) {
+    if !math.isFinite(seconds) || seconds<0 || seconds>31536000 {core.___panic("invalid task delay");}
+}
+export Task<void> delay(double seconds) {
+    checkDelay(seconds);
+    return coroutines.___suspend(seconds);
+}
+export Task<void> yieldNow() {return coroutines.___suspend(0.0);}
+export bool poll() {return coroutines.___step(false);}
+export void run() {while coroutines.___step(true) {}}
+export void start<T>(&Task<T> job) {job.start();}
+
+# Run at most budget ready resumptions without waiting for timers.
+export usize pollReady(usize budget) {
+    usize resumed = 0;
+    while resumed < budget && poll() { resumed += 1; }
+    return resumed;
+}
+
+# The scope owns one child. Leaving the callback cancels unfinished work.
+export void scoped<T, F>(Task<T> child, F callback) {
+    defer child.cancel();
+    child.start();
+    callback(child);
+}
+
+# The callback may consume results while the scope owns the remaining children.
+export void scopedAll<T, F>(Task<T>[] children, F callback) {
+    defer {
+        for i in 0..children.length() { children[i].cancel(); }
+    }
+    for i in 0..children.length() { children[i].start(); }
+    callback(children);
+}
+
+# The join frame owns both children until await consumes them.
+export async (A, B) join<A, B>(Task<A> left, Task<B> right) {
+    left.start();
+    right.start();
+    A first = await left;
+    B second = await right;
+    return (core.___take(first), core.___take(second));
+}
+
+export async void join(Task<void> left, Task<void> right) {
+    left.start();
+    right.start();
+    await left;
+    await right;
+}
+
+export async T join<T>(Task<T> left, Task<void> right) {
+    left.start();
+    right.start();
+    T result = await left;
+    await right;
+    return core.___take(result);
+}
+
+export async T join<T>(Task<void> left, Task<T> right) {
+    left.start();
+    right.start();
+    await left;
+    return await right;
+}
+
+# Start all children together, then collect results in input order.
+export async T[] joinAll<T>(Task<T>[] children) {
+    for i in 0..children.length() { children[i].start(); }
+    T[] values;
+    for i in 0..children.length() { values.push(await children[i]); }
+    return values;
+}
+
+export async void joinAll(Task<void>[] children) {
+    for i in 0..children.length() { children[i].start(); }
+    for i in 0..children.length() { await children[i]; }
+}
+
+# Both tasks remain owned by the race until one finishes.
+export async T race<T>(Task<T> first, Task<T> second) {
+    unsafe bool firstWon = await coroutines.___waitEither(first, second);
+    if firstWon {
+        second.cancel();
+        return await first;
+    } else {
+        first.cancel();
+        return await second;
+    }
+}
+
+export async void race(Task<void> first, Task<void> second) {
+    unsafe bool firstWon = await coroutines.___waitEither(first, second);
+    if firstWon {
+        second.cancel();
+        await first;
+    } else {
+        first.cancel();
+        await second;
+    }
+}
+
+export exception EmptyTaskGroup {};
+
+Task<usize> waitAny<T>(const Task<T>[]& children) {
+    TaskWatch[] watches;
+    for i in 0..children.length() { unsafe watches.push(coroutines.___watch(children[i])); }
+    return coroutines.___waitAny(core.___take(watches));
+}
+
+void cancelLosers<T>(Task<T>[]& children, usize winner) {
+    for i in 0..children.length() {
+        if i != winner { children[i].cancel(); }
+    }
+}
+
+export async (usize, T) raceAll<T>(Task<T>[] children) throws EmptyTaskGroup {
+    if children.length() == 0 { throw EmptyTaskGroup(); }
+    usize winner = await waitAny(children);
+    cancelLosers(children, winner);
+    return (winner, await children[winner]);
+}
+
+export async usize raceAll(Task<void>[] children) throws EmptyTaskGroup {
+    if children.length() == 0 { throw EmptyTaskGroup(); }
+    usize winner = await waitAny(children);
+    cancelLosers(children, winner);
+    await children[winner];
+    return winner;
+}
+
+export exception TaskTimeout { double seconds; };
+
+export async T withTimeout<T>(Task<T> child, double seconds) throws TaskTimeout {
+    checkDelay(seconds);
+    if child.ready() {
+        return await child;
+    } else if seconds == 0 {
+        child.cancel();
+        throw TaskTimeout(seconds);
+    } else {
+        var timer = coroutines.___suspend(seconds);
+        timer.start();
+        unsafe bool completed = await coroutines.___waitEither(child, timer);
+        if completed {
+            timer.cancel();
+            return await child;
+        } else {
+            child.cancel();
+            throw TaskTimeout(seconds);
+        }
+    }
+}
+
+export async void withTimeout(Task<void> child, double seconds) throws TaskTimeout {
+    checkDelay(seconds);
+    if child.ready() {
+        await child;
+    } else if seconds == 0 {
+        child.cancel();
+        throw TaskTimeout(seconds);
+    } else {
+        var timer = coroutines.___suspend(seconds);
+        timer.start();
+        unsafe bool completed = await coroutines.___waitEither(child, timer);
+        if completed {
+            timer.cancel();
+            await child;
+        } else {
+            child.cancel();
+            throw TaskTimeout(seconds);
+        }
+    }
+}
+
+export async T withTimeoutOr<T>(Task<T> child, double seconds, T fallback) {
+    try {
+        return await withTimeout(child, seconds);
+    } catch (TaskTimeout _timeout) {
+        return core.___take(fallback);
+    }
+}
+
+export async bool completesWithin(Task<void> child, double seconds) {
+    try {
+        await withTimeout(child, seconds);
+        return true;
+    } catch (TaskTimeout _timeout) {
+        return false;
+    }
+}

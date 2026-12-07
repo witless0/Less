@@ -1,0 +1,64 @@
+import std.memory;
+import std.internal.core;
+import std.collections;
+# Type erasure is ordinary Less virtual dispatch. The callback's concrete closure
+# is stored in a one-element owning array, so it need not be default-constructible.
+abstract class EventCallback {
+    abstract void invoke(const void* payload);
+    virtual ~EventCallback() {}
+};
+class TypedEventCallback<T,F> extends EventCallback {
+    F[] callbacks;
+    TypedEventCallback(F callback){callbacks.push(callback);}
+    override void invoke(const void* payload){unsafe {const T* value=payload as const T*;callbacks[0](*value);}}
+};
+struct EventSlot {u64 id;EventCallback* callback;bool active;bool once;};
+struct EventSlotPointer {EventSlot* value;};
+export class Signal<T> {
+    private EventSlotPointer[] slots;
+    private u64 next=1;private usize depth=0;
+    private void compact(){
+        usize i=0;while i<slots.size(){
+            if unsafe !(*slots[i].value).active {unsafe {memory.dispose((*slots[i].value).callback);memory.dispose(slots[i].value);}slots.removeAt(i);}
+            else{i+=1;}
+        }
+    }
+    Signal() {}
+    private Signal(const &Signal<T> source) {}
+    ~Signal(){clear();}
+    u64 connect<F>(escapes F callback){
+        if next==0{core.___panic("event connection id exhausted");}
+        TypedEventCallback<T,F>* typed=unsafe memory.create<TypedEventCallback<T,F>>(callback);
+        if typed==null{core.___panic("callback allocation failed");}
+        EventCallback* erased=unsafe typed as EventCallback*;
+        EventSlot* slot=unsafe memory.create<EventSlot>(next,erased,true,false);
+        if slot==null{unsafe memory.dispose(typed);core.___panic("event slot allocation failed");}
+        slots.push(EventSlotPointer(slot));next+=1;return next-1;
+    }
+    u64 once<F>(escapes F callback){u64 id=connect(callback);unsafe (*slots[slots.size()-1].value).once=true;return id;}
+    bool disconnect(u64 connection){
+        for i in 0..slots.size(){if unsafe (*slots[i].value).id==connection && (*slots[i].value).active{
+            unsafe (*slots[i].value).active=false;if depth==0{compact();}return true;
+        }}return false;
+    }
+    void clear(){for i in 0..slots.size(){unsafe (*slots[i].value).active=false;}if depth==0{compact();}}
+    usize size() const{usize count=0;for i in 0..slots.size(){if unsafe (*slots[i].value).active{count+=1;}}return count;}
+    void emit(const &T value){
+        # Snapshot IDs: additions wait until the next emit; removals take effect now.
+        EventSlotPointer[] snapshot=slots;depth+=1;
+        for i in 0..snapshot.size(){
+            EventSlot* slot=snapshot[i].value;
+            unsafe {if (*slot).active{
+                if (*slot).once{(*slot).active=false;}
+                (*(*slot).callback).invoke(core.___objectAddress(value));
+            }}
+        }
+        depth-=1;if depth==0{compact();}
+    }
+};
+export struct EventQueue<T> {
+    private Queue<T> queue;
+    void push(T value){queue.push(value);}
+    T? poll(){if queue.empty(){return null;}return queue.pop();}
+    usize size() const{return queue.size();}void clear(){queue.clear();}
+};

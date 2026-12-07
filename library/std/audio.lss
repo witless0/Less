@@ -1,0 +1,10 @@
+import std.internal.platform;
+
+# Plays one WAV at a time in the current process.
+export bool playWav(string path, bool loop = false) {
+    return platform.___audioPlayWav(path, loop);
+}
+
+export bool stop() {
+    return platform.___audioStop();
+}

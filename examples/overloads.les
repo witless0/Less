@@ -1,0 +1,31 @@
+import std.console;
+
+string describe(int value) {
+    return $"Число: {value}";
+}
+
+string describe(string value) {
+    return "Строка: " + value;
+}
+
+class Counter {
+    int value;
+
+    this add(int amount) {
+        value += amount;
+    }
+
+    this add(string text) {
+        value += text.length() as int;
+    }
+};
+
+int main() {
+    console.writeLine(describe(7));
+    console.writeLine(describe("Less"));
+
+    Counter counter;
+    counter.add(2).add("abc");
+    console.writeLine(counter.value == 5 ? "Готово" : "Ошибка");
+    return 0;
+}

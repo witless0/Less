@@ -1,0 +1,42 @@
+# Explicit signed 64-bit arithmetic policies, independent of the overflow
+# behavior of ordinary operators. Failure is represented by null.
+private const long I64_MAX = 9223372036854775807;
+private const long I64_MIN = -9223372036854775807 - 1;
+
+export long? checkedAdd(long a, long b) {
+    if b > 0 && a > I64_MAX - b { return null; }
+    if b < 0 && a < I64_MIN - b { return null; }
+    return a + b;
+}
+
+export long? checkedSub(long a, long b) {
+    if b > 0 && a < I64_MIN + b { return null; }
+    if b < 0 && a > I64_MAX + b { return null; }
+    return a - b;
+}
+
+export long? checkedMul(long a, long b) {
+    if a > 0 {
+        if b > 0 && a > I64_MAX / b { return null; }
+        if b < 0 && b < I64_MIN / a { return null; }
+    } else if a < 0 {
+        if b > 0 && a < I64_MIN / b { return null; }
+        if b < 0 && a < I64_MAX / b { return null; }
+    }
+    return a * b;
+}
+
+export long? checkedDiv(long a, long b) {
+    if b == 0 || (a == I64_MIN && b == -1) { return null; }
+    return a / b;
+}
+
+# Narrowing conversions fail explicitly rather than losing high bits.
+export int? checkedInt(long value) {
+    if value < -2147483647 - 1 || value > 2147483647 { return null; }
+    return value as int;
+}
+export u32? checkedU32(long value) {
+    if value < 0 || value > 4294967295 { return null; }
+    return value as u32;
+}

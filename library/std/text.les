@@ -1,0 +1,287 @@
+import std.internal.core;
+import std.internal.utf8;
+import std.internal.unicode_case as casing;
+import std.array;
+
+# Byte-oriented search/ranges preserve arbitrary bytes, including NUL.
+# Unicode case conversion below requires valid UTF-8.
+struct TextBounds { usize first; usize last; };
+
+bool asciiSpace(char value) {
+    return value == 0x20 || (value >= 0x09 && value <= 0x0D);
+}
+
+TextBounds textBounds(string source) {
+    usize first = 0;
+    usize last = source.length();
+    while first < last && asciiSpace(source[first]) { first += 1; }
+    while last > first && asciiSpace(source[last - 1]) { last -= 1; }
+    return TextBounds(first, last);
+}
+
+string copyBytes(string source, usize first, usize last) {
+    string result = "";
+    for (usize index = first; index < last; index += 1) {
+        result += source[index] as string;
+    }
+    return result;
+}
+
+# KMP: linear-time search; start and the returned position count bytes.
+export usize? find(string source, string needle, usize start = 0) {
+    usize size = source.length();
+    usize width = needle.length();
+    if start > size { return null; }
+    if width == 0 { return start; }
+    if width > size - start { return null; }
+    usize[] prefix;
+    prefix.resize(width);
+    usize matched = 0;
+    for (usize index = 1; index < width; index += 1) {
+        while matched > 0 && needle[index] != needle[matched] {
+            matched = prefix[matched - 1];
+        }
+        if needle[index] == needle[matched] { matched += 1; }
+        prefix[index] = matched;
+    }
+    matched = 0;
+    for (usize index = start; index < size; index += 1) {
+        while matched > 0 && source[index] != needle[matched] {
+            matched = prefix[matched - 1];
+        }
+        if source[index] == needle[matched] { matched += 1; }
+        if matched == width { return index + 1 - width; }
+    }
+    return null;
+}
+
+export bool contains(string source, string needle) { return find(source, needle) != null; }
+
+export bool startsWith(string source, string prefix) {
+    if prefix.length() > source.length() { return false; }
+    for (usize index = 0; index < prefix.length(); index += 1) {
+        if source[index] != prefix[index] { return false; }
+    }
+    return true;
+}
+
+export bool endsWith(string source, string suffix) {
+    if suffix.length() > source.length() { return false; }
+    usize start = source.length() - suffix.length();
+    for (usize index = 0; index < suffix.length(); index += 1) {
+        if source[start + index] != suffix[index] { return false; }
+    }
+    return true;
+}
+
+export Array<string> split(string source, string delimiter, bool keepEmpty = true) {
+    Array<string> result;
+    if delimiter.length() == 0 {
+        if keepEmpty || source.length() > 0 { result.push(source); }
+    } else {
+        usize start = 0;
+        while true {
+            usize? next = find(source, delimiter, start);
+            usize stop = next ?? source.length();
+            if keepEmpty || stop > start { result.push(copyBytes(source, start, stop)); }
+            if next == null { break; }
+            start = stop + delimiter.length();
+        }
+    }
+    return result;
+}
+
+export string trim(string source) {
+    TextBounds bounds = textBounds(source);
+    return copyBytes(source, bounds.first, bounds.last);
+}
+
+export string replace(string source, string needle, string replacement) {
+    if needle.length() == 0 { return source; }
+    string result = "";
+    usize start = 0;
+    while true {
+        usize? next = find(source, needle, start);
+        usize stop = next ?? source.length();
+        result += copyBytes(source, start, stop);
+        if next == null { break; }
+        result += replacement;
+        start = stop + needle.length();
+    }
+    return result;
+}
+
+export int? parseInt(string source) {
+    TextBounds bounds = textBounds(source);
+    if bounds.first == bounds.last { return null; }
+    usize index = bounds.first;
+    bool negative = source[index] == '-';
+    if negative || source[index] == '+' { index += 1; }
+    if index == bounds.last { return null; }
+    long value = 0;
+    long limit = negative ? 2147483648 : 2147483647;
+    while index < bounds.last {
+        char digit = source[index];
+        if digit < '0' || digit > '9' { return null; }
+        long number = (digit - '0') as long;
+        if value > (limit - number) / 10 { return null; }
+        value = value * 10 + number;
+        index += 1;
+    }
+    if negative { return (-value) as int; }
+    return value as int;
+}
+
+char lowerASCII(char value) {
+    if value >= 'A' && value <= 'Z' { return (value + 32) as char; }
+    return value;
+}
+
+export bool? parseBool(string source) {
+    TextBounds bounds = textBounds(source);
+    usize size = bounds.last - bounds.first;
+    usize first = bounds.first;
+    if size == 4 && lowerASCII(source[first]) == 't' && lowerASCII(source[first + 1]) == 'r' &&
+        lowerASCII(source[first + 2]) == 'u' && lowerASCII(source[first + 3]) == 'e' { return true; }
+    if size == 5 && lowerASCII(source[first]) == 'f' && lowerASCII(source[first + 1]) == 'a' &&
+        lowerASCII(source[first + 2]) == 'l' && lowerASCII(source[first + 3]) == 's' &&
+        lowerASCII(source[first + 4]) == 'e' { return false; }
+    return null;
+}
+
+extern "runtime.text" {
+    unsafe int ___parseFloat(const byte* data, usize count, float* output);
+    unsafe int ___parseDouble(const byte* data, usize count, double* output);
+}
+
+export float? parseFloat(string source) {
+    TextBounds bounds = textBounds(source);
+    if bounds.first == bounds.last { return null; }
+    float value = 0;
+    unsafe {
+        if ___parseFloat(source.data() + bounds.first, bounds.last - bounds.first, &value) == 0 { return null; }
+    }
+    return value;
+}
+
+export double? parseDouble(string source) {
+    TextBounds bounds = textBounds(source);
+    if bounds.first == bounds.last { return null; }
+    double value = 0;
+    unsafe {
+        if ___parseDouble(source.data() + bounds.first, bounds.last - bounds.first, &value) == 0 { return null; }
+    }
+    return value;
+}
+
+# Read-only methods are ordinary exported extensions over const string.
+export extension const string {
+    usize? find(string needle, usize start = 0) { return find(this, needle, start); }
+    bool contains(string needle) { return contains(this, needle); }
+    bool startsWith(string prefix) { return startsWith(this, prefix); }
+    bool endsWith(string suffix) { return endsWith(this, suffix); }
+    Array<string> split(string delimiter, bool keepEmpty = true) { return split(this, delimiter, keepEmpty); }
+    string trim() { return trim(this); }
+    string replace(string needle, string replacement) { return replace(this, needle, replacement); }
+    int? parseInt() { return parseInt(this); }
+    float? parseFloat() { return parseFloat(this); }
+    double? parseDouble() { return parseDouble(this); }
+    bool? parseBool() { return parseBool(this); }
+};
+
+# Byte ranges follow the same units as find(). Validate by subtraction to avoid
+# overflow at start + count. A failed cut never modifies its receiver.
+export string substring(string source,usize start,usize count) {
+    if start>source.length() || count>source.length()-start {core.___panic("substring range out of bounds");}
+    return copyBytes(source,start,start+count);
+}
+export string substring(string source,usize start) {
+    if start>source.length() {core.___panic("substring range out of bounds");}
+    return substring(source,start,source.length()-start);
+}
+export string copy(string source) {return copyBytes(source,0,source.length());}
+export &string cut(&string source,usize start,usize count) {
+    string selected=substring(source,start,count);source=selected;return source;
+}
+export &string cut(&string source,usize start) {
+    string selected=substring(source,start);source=selected;return source;
+}
+
+# Classification rejects malformed UTF-8 and requires at least one cased scalar.
+bool textCase(string source,bool upper) {
+    bool seen=false;usize offset=0;
+    while offset<source.length() {
+        var step=utf8.decode(source,offset);if !step.valid {return false;}
+        if casing.isCased(step.codePoint) {
+            if upper ? !casing.isUppercase(step.codePoint) : !casing.isLowercase(step.codePoint) {return false;}
+            seen=true;
+        }
+        offset=step.nextByte;
+    }
+    return seen;
+}
+export bool isUpper(string source) {return textCase(source,true);}
+export bool isLower(string source) {return textCase(source,false);}
+export bool isUpperASCII(string source) {
+    bool seen=false;
+    for i in 0..source.length() {
+        char value=source[i];if value>=128 || (value>='a' && value<='z') {return false;}
+        if value>='A' && value<='Z' {seen=true;}
+    }
+    return seen;
+}
+export bool isLowerASCII(string source) {
+    bool seen=false;
+    for i in 0..source.length() {
+        char value=source[i];if value>=128 || (value>='A' && value<='Z') {return false;}
+        if value>='a' && value<='z' {seen=true;}
+    }
+    return seen;
+}
+string changeCase(string source,bool upper) {
+    u32[] points;usize offset=0;
+    while offset<source.length() {
+        var step=utf8.decode(source,offset);
+        if !step.valid {core.___panic("case conversion requires valid UTF-8");}
+        points.push(step.codePoint);offset=step.nextByte;
+    }
+    string result="";bool precedingCased=false;
+    for i in 0..points.length() {
+        u32 point=points[i];
+        # Unicode default lowercasing has one locale-independent contextual rule:
+        # capital sigma becomes final sigma after a cased letter, except before
+        # another cased letter, ignoring Case_Ignorable scalars in both directions.
+        bool finalSigma=false;
+        if !upper && point==0x3A3 && precedingCased {
+            usize following=i+1;
+            while following<points.length() && casing.isCaseIgnorable(points[following]) {following+=1;}
+            finalSigma=following==points.length() || !casing.isCased(points[following]);
+        }
+        if finalSigma {result+=utf8.encode(0x3C2);}
+        else {result+=upper?casing.upper(point):casing.lower(point);}
+        if !casing.isCaseIgnorable(point) {precedingCased=casing.isCased(point);}
+    }
+    return result;
+}
+export string toUpper(string source) {return changeCase(source,true);}
+export string toLower(string source) {return changeCase(source,false);}
+export &string makeUpper(&string source) {string result=toUpper(source);source=result;return source;}
+export &string makeLower(&string source) {string result=toLower(source);source=result;return source;}
+
+export extension const string {
+    string substring(usize start,usize count) {return substring(this,start,count);}
+    string substring(usize start) {return substring(this,start);}
+    string copy() {return copy(this);}
+    bool isUpper() {return isUpper(this);}
+    bool isLower() {return isLower(this);}
+    bool isUpperASCII() {return isUpperASCII(this);}
+    bool isLowerASCII() {return isLowerASCII(this);}
+    string toUpper() {return toUpper(this);}
+    string toLower() {return toLower(this);}
+};
+export extension string {
+    &this cut(usize start,usize count) {return cut(this,start,count);}
+    &this cut(usize start) {return cut(this,start);}
+    &this makeUpper() {return makeUpper(this);}
+    &this makeLower() {return makeLower(this);}
+};

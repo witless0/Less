@@ -1,0 +1,9 @@
+extern "runtime.coroutines" {
+    # Compiler coroutine-frame and scheduler operations, not library algorithms.
+    export struct TaskWatch {};
+    export Task<void> ___suspend(double seconds);
+    export bool ___step(bool wait);
+    export unsafe Task<bool> ___waitEither<A, B>(const Task<A>& first, const Task<B>& second);
+    export unsafe TaskWatch ___watch<T>(const Task<T>& frame);
+    export Task<usize> ___waitAny(TaskWatch[] watches);
+}

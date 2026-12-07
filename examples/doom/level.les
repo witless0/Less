@@ -1,0 +1,122 @@
+import std.math;
+
+# The level owns geometry, door animation, and a reusable navigation flow field.
+# Rendering asks read-only questions; only simulation is allowed to change doors.
+export class DoomLevel {
+    int width = 20;
+    int height = 18;
+    string[] rows;
+    double[] doorAmount;
+    bool[] doorTarget;
+    int[] flow;
+
+    DoomLevel() { reset(); }
+    void reset() {
+        rows.clear();
+        rows.push("####################");
+        rows.push("#......#...........#");
+        rows.push("#......#....B......#");
+        rows.push("#...........B......#");
+        rows.push("#......D....B......#");
+        rows.push("#......#....B......#");
+        rows.push("###D####....BBDBBBB#");
+        rows.push("#......#...........#");
+        rows.push("#......#..~~~......#");
+        rows.push("#......D..~~~......#");
+        rows.push("#......#..~~~......#");
+        rows.push("##D#####......M....#");
+        rows.push("#.............M....#");
+        rows.push("#..BBBBB......D....#");
+        rows.push("#......B......M....#");
+        rows.push("#......D......M.X..#");
+        rows.push("#......B...........#");
+        rows.push("####################");
+        doorAmount.resize((width*height) as usize);
+        doorTarget.resize((width*height) as usize);
+        flow.resize((width*height) as usize);
+        for i in 0..width*height {
+            doorAmount[i]=0; doorTarget[i]=false; flow[i]=-1;
+        }
+    }
+    int index(int x,int y) const { return y*width+x; }
+    bool inside(int x,int y) const { return x>=0 && y>=0 && x<width && y<height; }
+    char cell(int x,int y) const {
+        # Treat every out-of-bounds query as a wall: both DDA and collision stay bounded.
+        if !inside(x,y) { return '#'; }
+        return rows[y][x];
+    }
+    int tile(int x,int y) const {
+        char value=cell(x,y);
+        if value=='#' {return 1;}
+        if value=='B' {return 2;}
+        if value=='M' {return 3;}
+        if value=='D' {return 4;}
+        return 0;
+    }
+    double opening(int x,int y) const {
+        if !inside(x,y) {return 0;}
+        return doorAmount[index(x,y)];
+    }
+    bool verticalDoor(int x,int y) const {
+        # A vertical panel separates east/west rooms; its normal is the X axis.
+        # Compare both neighboring wall pairs: an adjacent junction may leave
+        # one side open, so requiring two solid north/south cells is insufficient.
+        int northSouth=(tile(x,y-1)!=0?1:0)+(tile(x,y+1)!=0?1:0);
+        int westEast=(tile(x-1,y)!=0?1:0)+(tile(x+1,y)!=0?1:0);
+        return northSouth>=westEast;
+    }
+    bool solid(double x,double y) const {
+        int cx=math.floor(x) as int; int cy=math.floor(y) as int;
+        int material=tile(cx,cy);
+        if material==0 {return false;}
+        if material!=4 {return true;}
+        double amount=opening(cx,cy);
+        if amount>=0.995 {return false;}
+        if verticalDoor(cx,cy) {
+            return math.abs(x-(cx+0.5))<0.08 && y-cy>=amount;
+        }
+        return math.abs(y-(cy+0.5))<0.08 && x-cx>=amount;
+    }
+    bool canStand(double x,double y,double radius) const {
+        # Eight support points approximate a circle and prevent diagonal corner cutting.
+        return !solid(x-radius,y) && !solid(x+radius,y) &&
+               !solid(x,y-radius) && !solid(x,y+radius) &&
+               !solid(x-radius*0.707,y-radius*0.707) &&
+               !solid(x+radius*0.707,y-radius*0.707) &&
+               !solid(x-radius*0.707,y+radius*0.707) &&
+               !solid(x+radius*0.707,y+radius*0.707);
+    }
+    bool navigable(int x,int y) const {
+        int material=tile(x,y);
+        return material==0 || (material==4 && opening(x,y)>0.8);
+    }
+    void toggle(int x,int y) {
+        if tile(x,y)==4 {doorTarget[index(x,y)]=!doorTarget[index(x,y)];}
+    }
+    int distanceAt(int x,int y) const {
+        if !inside(x,y) {return -1;}
+        return flow[index(x,y)];
+    }
+    void rebuildFlow(int goalX,int goalY) {
+        # Breadth-first search is amortized across all enemies. This is one flow field
+        # per target, not one pathfinder per actor, and each cell enters the queue once.
+        for i in 0..width*height {flow[i]=-1;}
+        if !navigable(goalX,goalY) {return;}
+        int[] queue; queue.resize((width*height) as usize);
+        int head=0; int tail=1;
+        queue[0]=index(goalX,goalY); flow[index(goalX,goalY)]=0;
+        while head<tail {
+            int current=queue[head]; head+=1;
+            int x=current%width; int y=current/width;
+            for direction in 0..4 {
+                int nx=x; int ny=y;
+                if direction==0 {nx-=1;} else if direction==1 {nx+=1;}
+                else if direction==2 {ny-=1;} else {ny+=1;}
+                if navigable(nx,ny) && distanceAt(nx,ny)<0 {
+                    flow[index(nx,ny)]=flow[current]+1;
+                    queue[tail]=index(nx,ny); tail+=1;
+                }
+            }
+        }
+    }
+};

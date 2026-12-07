@@ -1,0 +1,34 @@
+import std.console;
+import std.io;
+import std.save;
+import std.system;
+import std.text;
+
+async int loadPlayerLevel(new string path) throws (FileReadError, InvalidSave) {
+    # Only a missing file starts a new game.
+    catch (FileNotFound _error) {
+        console.writeLine("No save found. Starting a new game.");
+        return 1;
+    };
+    string payload = await save.readSaveAsync(path, 1);
+    int level = payload.parseInt() ?? 0;
+    if level < 1 { throw InvalidSave(path, "invalid player level"); }
+    return level;
+}
+
+async int main() {
+    var args = system.arguments();
+    string path = "player.sav";
+    if args.length() > 1 { path = args[1]; }
+    try {
+        int level = await loadPlayerLevel(path);
+        console.writeLine("Player level: " + (level as string));
+    } catch (InvalidSave error) {
+        console.writeLine("Invalid save: " + error.reason);
+        return 2;
+    } catch (FileReadError error) {
+        console.writeLine("Cannot read " + error.path + " (code " + (error.code as string) + ")");
+        return 3;
+    }
+    return 0;
+}

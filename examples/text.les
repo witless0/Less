@@ -1,0 +1,29 @@
+import std.text;
+import std.array;
+import std.unicode;
+import std.console;
+
+int main() {
+    string source = "  one,two,,three  ";
+    string cleaned = source.trim();
+    Array<string> words = cleaned.split(",", false);
+    for word in words { console.writeLine(word); }
+    console.writeLine(cleaned.replace("two", "TWO"));
+    console.writeLine(cleaned.startsWith("one"));
+    console.writeLine(cleaned.find("three") ?? 999);
+
+    int? number = parseInt(" -2147483648 ");
+    double? fraction = " +1.25e2 ".parseDouble();
+    bool? enabled = parseBool(" TRUE ");
+    console.writeLine(number ?? 0);
+    console.writeLine(fraction ?? 0.0);
+    console.writeLine(enabled ?? false);
+
+    uString unicode("　Привет 🚀　");
+    var trimmed = unicode.trim();
+    console.writeLine(trimmed);
+    console.writeLine(trimmed.find("🚀") ?? 999);
+    var changed = trimmed.replace("🚀", "мир");
+    console.writeLine(changed);
+    return 0;
+}

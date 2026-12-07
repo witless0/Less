@@ -1,0 +1,29 @@
+# Library wrapper over the built-in dynamic T[] storage.
+export class Array<T> {
+    private T[] storage;
+
+    public Array() {}
+
+    public usize size() const { return storage.size(); }
+    public usize length() const { return storage.length(); }
+    public usize capacity() const { return storage.capacity(); }
+    public bool isEmpty() const { return storage.size() == 0; }
+
+    public this reserve(usize count) { storage.reserve(count); }
+    public this resize(usize count) { storage.resize(count); }
+    public this push(T value) { storage.push(value); }
+    public this insert(usize index, T value) { storage.insert(index, value); }
+    public T pop() { return storage.takeLast(); }
+    public this removeAt(usize index) { storage.removeAt(index); }
+    public this clear() { storage.clear(); }
+    public this setAt(usize index, T value) { storage[index] = value; }
+
+    public &T at(usize index) { return storage[index]; }
+    public const &T at(usize index) const { return storage[index]; }
+
+    public &T operator[](usize index) { return storage[index]; }
+    public const &T operator[](usize index) const { return storage[index]; }
+
+    public T[..] values() { return storage[0..storage.length()]; }
+    public const T[..] values() const { return storage[0..storage.length()]; }
+};

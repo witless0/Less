@@ -1,0 +1,16 @@
+import doom.model;
+import std.window;
+
+# Only this adapter knows virtual-key codes. Simulation consumes commands, so
+# movement, shooting, and door interaction are testable without a desktop session.
+export DoomControls doomReadInput(const &Window window) {
+    DoomControls input;
+    input.forward=(window.keyDown(87)?1.0:0.0)-(window.keyDown(83)?1.0:0.0);
+    input.strafe=(window.keyDown(68)?1.0:0.0)-(window.keyDown(65)?1.0:0.0);
+    input.turn=(window.keyDown(39)?1.0:0.0)-(window.keyDown(37)?1.0:0.0);
+    input.mouseX=window.mouseDeltaX() as double; input.mouseY=window.mouseDeltaY() as double;
+    input.sprint=window.keyDown(16);
+    input.fire=window.keyDown(1)||window.keyDown(32);
+    input.use=window.keyPressed(69); input.restart=window.keyPressed(82);
+    return input;
+}

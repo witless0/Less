@@ -1,0 +1,196 @@
+import std.internal.utf8;
+
+
+
+import std.array;
+import std.text;
+
+# UTF-8 validation and scalar operations. Indices count code points, not graphemes.
+export struct DecodeResult {u32 codePoint=0xFFFD;usize nextByte;bool valid;};
+export bool isScalar(u32 value) {return utf8.scalar(value);}
+# Unicode 17.0 White_Space, PropList.txt (25 scalar values).
+export bool isWhitespace(u32 value) {
+    return (value >= 0x09 && value <= 0x0D) || value == 0x20 || value == 0x85 ||
+        value == 0xA0 || value == 0x1680 || (value >= 0x2000 && value <= 0x200A) ||
+        value == 0x2028 || value == 0x2029 || value == 0x202F || value == 0x205F || value == 0x3000;
+}
+
+export DecodeResult decodeUTF8(string bytes,usize offset) {
+    var result=utf8.decode(bytes,offset);return DecodeResult(result.codePoint,result.nextByte,result.valid);
+}
+export bool isValidUTF8(string bytes) {return utf8.valid(bytes);}
+export string encodeUTF8(u32 value) {return utf8.encode(value);}
+export string sanitizeUTF8(string bytes) {return utf8.sanitize(bytes);}
+export usize countCodePoints(string bytes) {return utf8.count(bytes);}
+
+export class uString {
+    private: {
+        string utf8;
+
+        usize? byteOffset(usize index) const {
+            usize current = 0;
+            usize offset = 0;
+            while current < index && offset < utf8.length() {
+                DecodeResult step = decodeUTF8(utf8, offset);
+                offset = step.nextByte;
+                current += 1;
+            }
+            if current != index { return null; }
+            return offset;
+        }
+
+        string byteRange(usize first, usize last) const {
+            string result = "";
+            for (usize index = first; index < last; index += 1) {
+                result += utf8[index] as string;
+            }
+            return result;
+        }
+    }
+
+    public: {
+        # Invalid maximal UTF-8 subparts are replaced with U+FFFD.
+        uString(string bytes = "") { utf8 = sanitizeUTF8(bytes); }
+        usize byteCount() const { return utf8.length(); }
+        usize codePointCount() const { return countCodePoints(utf8); }
+        bool empty() const { return utf8.length() == 0; }
+        bool equals(uString other) const { return utf8 == other.utf8; }
+        string toUTF8() const { return utf8; }
+        string operator as() { return utf8; }
+
+        u32? codePointAt(usize index) const {
+            usize? position = byteOffset(index);
+            if position == null { return null; }
+            usize offset = position ?? 0;
+            if offset == utf8.length() { return null; }
+            DecodeResult step = decodeUTF8(utf8, offset);
+            return step.codePoint;
+        }
+
+        u32[] toCodePoints() const {
+            u32[] result;
+            usize offset = 0;
+            while offset < utf8.length() {
+                DecodeResult step = decodeUTF8(utf8, offset);
+                result.push(step.codePoint);
+                offset = step.nextByte;
+            }
+            return result;
+        }
+
+        uString? substring(usize first, usize count) const {
+            usize total = codePointCount();
+            if first > total || count > total - first { return null; }
+            usize startByte = byteOffset(first) ?? 0;
+            usize endByte = byteOffset(first + count) ?? 0;
+            return new uString(byteRange(startByte, endByte));
+        }
+
+        void appendUTF8(string bytes) { utf8 += sanitizeUTF8(bytes); }
+        void append(uString other) { utf8 += other.utf8; }
+
+        bool appendCodePoint(u32 value) {
+            if !isScalar(value) { return false; }
+            utf8 += encodeUTF8(value);
+            return true;
+        }
+
+        bool insert(usize index, string bytes) {
+            usize? position = byteOffset(index);
+            if position == null { return false; }
+            usize offset = position ?? 0;
+            utf8 = byteRange(0, offset) + sanitizeUTF8(bytes) + byteRange(offset, utf8.length());
+            return true;
+        }
+
+        bool erase(usize first, usize count) {
+            usize total = codePointCount();
+            if first > total || count > total - first { return false; }
+            usize startByte = byteOffset(first) ?? 0;
+            usize endByte = byteOffset(first + count) ?? 0;
+            utf8 = byteRange(0, startByte) + byteRange(endByte, utf8.length());
+            return true;
+        }
+
+        bool replace(usize index, u32 value) {
+            if !isScalar(value) { return false; }
+            usize? position = byteOffset(index);
+            if position == null { return false; }
+            usize offset = position ?? 0;
+            if offset == utf8.length() { return false; }
+            DecodeResult step = decodeUTF8(utf8, offset);
+            utf8 = byteRange(0, offset) + encodeUTF8(value) + byteRange(step.nextByte, utf8.length());
+            return true;
+        }
+
+        usize? find(string needle, usize start = 0) const {
+            usize? startByte = byteOffset(start);
+            if startByte == null { return null; }
+            string validNeedle = sanitizeUTF8(needle);
+            usize? found = text.find(utf8, validNeedle, startByte ?? 0);
+            if found == null { return null; }
+            usize stop = found ?? 0;
+            usize offset = 0;
+            usize index = 0;
+            while offset < stop {
+                DecodeResult step = decodeUTF8(utf8, offset);
+                offset = step.nextByte;
+                index += 1;
+            }
+            return index;
+        }
+
+        usize? find(uString needle, usize start = 0) const { return find(needle.utf8, start); }
+        bool contains(string needle) const { return find(needle) != null; }
+        bool contains(uString needle) const { return find(needle.utf8) != null; }
+        bool startsWith(string prefix) const { return text.startsWith(utf8, sanitizeUTF8(prefix)); }
+        bool startsWith(uString prefix) const { return text.startsWith(utf8, prefix.utf8); }
+        bool endsWith(string suffix) const { return text.endsWith(utf8, sanitizeUTF8(suffix)); }
+        bool endsWith(uString suffix) const { return text.endsWith(utf8, suffix.utf8); }
+
+        Array<uString> split(string delimiter, bool keepEmpty = true) const {
+            Array<string> pieces = text.split(utf8, sanitizeUTF8(delimiter), keepEmpty);
+            Array<uString> result;
+            for piece in pieces { result.push(new uString(piece)); }
+            return result;
+        }
+
+        Array<uString> split(uString delimiter, bool keepEmpty = true) const {
+            return split(delimiter.utf8, keepEmpty);
+        }
+
+        uString trim() const {
+            usize first = 0;
+            usize last = 0;
+            usize offset = 0;
+            bool seen = false;
+            while offset < utf8.length() {
+                DecodeResult step = decodeUTF8(utf8, offset);
+                if !isWhitespace(step.codePoint) {
+                    if !seen { first = offset; seen = true; }
+                    last = step.nextByte;
+                }
+                offset = step.nextByte;
+            }
+            return new uString(byteRange(first, last));
+        }
+
+        uString replace(string needle, string replacement) const {
+            return new uString(text.replace(utf8, sanitizeUTF8(needle), sanitizeUTF8(replacement)));
+        }
+
+        uString replace(uString needle, uString replacement) const {
+            return new uString(text.replace(utf8, needle.utf8, replacement.utf8));
+        }
+
+        int? parseInt() const { return text.parseInt(utf8); }
+        float? parseFloat() const { return text.parseFloat(utf8); }
+        double? parseDouble() const { return text.parseDouble(utf8); }
+        bool? parseBool() const { return text.parseBool(utf8); }
+    }
+};
+
+export uString? tryFromUTF8(string bytes) {
+    if !isValidUTF8(bytes) { return null; }
+    return new uString(bytes);
+}

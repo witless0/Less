@@ -1,0 +1,10 @@
+src/**
+test/**
+scripts/**
+node_modules/**
+.vscode/**
+.gitignore
+pnpm-lock.yaml
+pnpm-workspace.yaml
+package-lock.json
+**/*.map

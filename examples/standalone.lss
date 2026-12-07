@@ -1,0 +1,12 @@
+extern "runtime.coroutines" {
+    Task<void> ___suspend(double seconds);
+}
+
+async int answer() {
+    await ___suspend(0.0);
+    return 7;
+}
+
+async int main() {
+    return (await answer()) == 7 ? 0 : 1;
+}

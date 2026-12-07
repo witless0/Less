@@ -1,0 +1,180 @@
+{
+  "Main": {
+    "prefix": "main",
+    "body": [
+      "int main() {",
+      "    $0",
+      "    return 0;",
+      "}"
+    ],
+    "description": "Program entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "${1:void} ${2:name}(${3}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Typed Less function"
+  },
+  "Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "    ${1:Name}(${2}) {",
+      "        $0",
+      "    }",
+      "};"
+    ],
+    "description": "Class with a constructor"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "    ${2:int} ${3:value};",
+      "};"
+    ],
+    "description": "Value type"
+  },
+  "Interface": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:Name} {",
+      "    ${2:void} ${3:method}(${4});",
+      "};"
+    ],
+    "description": "Interface declaration"
+  },
+  "This method": {
+    "prefix": "thisfn",
+    "body": [
+      "this ${1:name}(${2}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Method returning the current object implicitly"
+  },
+  "Const method": {
+    "prefix": "constfn",
+    "body": [
+      "${1:int} ${2:name}(${3}) const {",
+      "    return ${0:value};",
+      "}"
+    ],
+    "description": "Read-only method"
+  },
+  "Generic function": {
+    "prefix": "genericfn",
+    "body": [
+      "T ${1:name}<T>(T ${2:value}) {",
+      "    return ${2:value};",
+      "}"
+    ],
+    "description": "Generic function"
+  },
+  "Range loop": {
+    "prefix": "forrange",
+    "body": [
+      "for ${1:i} in ${2:0}..${3:count} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Exclusive range loop"
+  },
+  "Collection loop": {
+    "prefix": "foreach",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Borrow elements of a collection"
+  },
+  "Indexed loop": {
+    "prefix": "forindex",
+    "body": [
+      "for (${1:index}, ${2:item}) in ${3:items} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Indexed collection loop"
+  },
+  "While": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "    $0",
+      "}"
+    ]
+  },
+  "If else": {
+    "prefix": "ifelse",
+    "body": [
+      "if ${1:condition} {",
+      "    ${2}",
+      "} else {",
+      "    $0",
+      "}"
+    ]
+  },
+  "Import": {
+    "prefix": "import",
+    "body": "import ${1:std.console};"
+  },
+  "Array": {
+    "prefix": "array",
+    "body": "Array<${1:int}> ${2:items};",
+    "description": "Library Array<T>; import std.array"
+  },
+  "Vector literal": {
+    "prefix": "vec",
+    "body": "${1:int}[] ${2:items} = {${0}};"
+  },
+  "Print line": {
+    "prefix": "println",
+    "body": "console.writeLine(${0});",
+    "description": "Import std.console first"
+  },
+  "String conversion": {
+    "prefix": "asstring",
+    "body": [
+      "string operator as() {",
+      "    return $\"${0}\";",
+      "}"
+    ]
+  },
+  "Exception declaration": {
+    "prefix": "exception",
+    "body": ["exception ${1:Error} {", "    $0", "};"]
+  },
+  "Try with typed catch": {
+    "prefix": "try",
+    "body": ["try {", "    ${1}", "} catch (${2:Error} ${3:error}) {", "    $0", "}"]
+  },
+  "Scope catch": {
+    "prefix": "catch",
+    "body": [
+      "catch(${1:Error} ${2:error}) {",
+      "    return ${0:1};",
+      "};"
+    ]
+  },
+  "Unsafe": {
+    "prefix": "unsafe",
+    "body": [
+      "unsafe {",
+      "    $0",
+      "}"
+    ]
+  },
+  "Nullable guard": {
+    "prefix": "ifnonnull",
+    "body": [
+      "if ${1:value} != null {",
+      "    $0",
+      "}"
+    ]
+  }
+}

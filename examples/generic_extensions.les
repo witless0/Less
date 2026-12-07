@@ -1,0 +1,21 @@
+import std.array;
+
+extension<T> Array<T> {
+    void appendPair(T first, T second) {
+        this.push(first);
+        this.push(second);
+    }
+};
+
+extension<T> const Array<T> {
+    const &T firstValue() { return this.at(0); }
+    U echo<U>(U value) { return value; }
+};
+
+int main() {
+    Array<int> numbers;
+    numbers.appendPair(7, 9);
+    var first = numbers.firstValue();
+    int echoed = numbers.echo<int>(3);
+    return first == 7 && echoed == 3 && numbers.size() == 2 ? 0 : 1;
+}

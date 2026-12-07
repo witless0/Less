@@ -1,0 +1,17 @@
+import std.unicode;
+import std.console;
+
+int main() {
+    uString message("Привет, мир! 🚀");
+    console.writeLine(message);
+    console.writeLine($"Байт: {message.byteCount()}, кодовых точек: {message.codePointCount()}");
+
+    uString? word = message.substring(8, 3);
+    if word != null { console.writeLine(word); }
+
+    console.write("Введите имя: ");
+    uString name = console.readUnicode();
+    if console.eof() && name.empty() { return 0; }
+    console.writeLine($"Здравствуйте, {name}!");
+    return 0;
+}

@@ -1,0 +1,25 @@
+struct Point { int x; int y; };
+
+extension Point {
+    int lengthSquared() { return this.x ^ 2 + this.y ^ 2; }
+};
+
+class Counter {
+    private: { int count; }
+    public: {
+        Counter(int initial) { count = initial; }
+        int value {
+            get -> count;
+            set(next) -> count = next;
+        }
+    }
+};
+
+int main() {
+    Point point(3, 4);
+    Counter counter(0);
+    counter.value = point.lengthSquared();
+    int? bonus = 7;
+    if bonus != null { counter.value = counter.value + bonus; }
+    return counter.value;
+}

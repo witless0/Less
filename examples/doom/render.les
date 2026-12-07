@@ -1,0 +1,249 @@
+import doom.config;
+import doom.model;
+import doom.raycast;
+import doom.frame;
+import doom.font;
+import std.math;
+
+void doomPlanes(&DoomFrame frame,DoomState state) {
+    int horizon=frame.horizon;
+    for y in 0..DOOM_VIEW_HEIGHT {
+        u32 base=doomRGB(17+y/30,19+y/30,24+y/20);
+        frame.rect(0,y,DOOM_WIDTH,1,base);
+    }
+    double leftX=frame.directionX+frame.directionY*DOOM_CAMERA_PLANE;
+    double leftY=frame.directionY-frame.directionX*DOOM_CAMERA_PLANE;
+    double rightX=frame.directionX-frame.directionY*DOOM_CAMERA_PLANE;
+    double rightY=frame.directionY+frame.directionX*DOOM_CAMERA_PLANE;
+    # A scanline lies on a plane, so its world coordinates advance linearly across
+    # the row. One perspective division per row replaces one division per pixel.
+    # Continue far enough to cover the ceiling when looking upward as well as
+    # the floor when looking downward. Each mirrored row is clipped separately.
+    int end=math.max(DOOM_VIEW_HEIGHT,2*horizon+1) as int;
+    for y in horizon+1..end {
+        double distance=0.5*DOOM_PROJECTION/(y-horizon);
+        double stepX=distance*(rightX-leftX)/DOOM_WIDTH;
+        double stepY=distance*(rightY-leftY)/DOOM_WIDTH;
+        double wx=frame.cameraX+distance*leftX; double wy=frame.cameraY+distance*leftY;
+        double shade=0.75/(1+distance*0.15);
+        int ceilingY=2*horizon-y;
+        for x in 0..DOOM_WIDTH {
+            int tx=(math.floor(wx*32) as int)&31; int ty=(math.floor(wy*32) as int)&31;
+            int cx=math.floor(wx) as int; int cy=math.floor(wy) as int;
+            u32 floorColor=frame.walls[5*1024+ty*32+tx];
+            char cell=state.level.cell(cx,cy);
+            if cell=='~' {
+                int ripple=(tx+ty+(state.elapsed*8 as int))%15;
+                floorColor=doomRGB(29+ripple,89+ripple*3,16+ripple/2);
+            }else if cell=='X' {floorColor=((tx/4+ty/4)%2)==0?0x2D8B51:0x143C28;}
+            if y<DOOM_VIEW_HEIGHT {frame.put(x,y,doomShade(floorColor,shade));}
+            if ceilingY>=0 {
+                u32 ceiling=doomShade(frame.walls[3*1024+ty*32+tx],shade*0.65);
+                if cx%4==1 && cy%3==1 && tx>4 && tx<27 && ty>10 && ty<21 {
+                    ceiling=doomShade(0xD5CBA4,math.min(0.9,shade+0.3));
+                }
+                frame.put(x,ceilingY,ceiling);
+            }
+            wx+=stepX; wy+=stepY;
+        }
+    }
+}
+
+void doomWalls(&DoomFrame frame,DoomState state) {
+    for x in 0..DOOM_WIDTH {
+        double screen=2*(x+0.5)/DOOM_WIDTH-1;
+        double dx=frame.directionX-frame.directionY*DOOM_CAMERA_PLANE*screen;
+        double dy=frame.directionY+frame.directionX*DOOM_CAMERA_PLANE*screen;
+        var hit=doomCast(state.level,frame.cameraX,frame.cameraY,dx,dy,DOOM_FAR);
+        frame.depth[x]=hit.distance;
+        if hit.hit {
+            double height=DOOM_PROJECTION/hit.distance;
+            double top=frame.horizon-height*0.5;
+            int first=math.max(0,math.floor(top)) as int;
+            int last=math.min(DOOM_VIEW_HEIGHT,math.ceil(top+height)) as int;
+            int tx=(hit.u*32) as int;
+            double light=1/(1+hit.distance*0.14);
+            if hit.side==1 {light*=0.72;}
+            for y in first..last {
+                int ty=math.clamp((y-top)*32/height,0,31) as int;
+                u32 color=frame.walls[hit.material*1024+ty*32+tx];
+                frame.put(x,y,doomShade(color,light));
+            }
+        }
+    }
+}
+
+void doomDrawSprite(&DoomFrame frame,DoomBillboard sprite) {
+    if sprite.depth<0.09 || sprite.depth>DOOM_FAR {return;}
+    double rx=sprite.x-frame.cameraX; double ry=sprite.y-frame.cameraY;
+    double lateral=-frame.directionY*rx+frame.directionX*ry;
+    double center=DOOM_WIDTH*0.5+DOOM_PROJECTION*lateral/sprite.depth;
+    double width=DOOM_PROJECTION*sprite.width/sprite.depth;
+    double height=DOOM_PROJECTION*sprite.height/sprite.depth;
+    double left=center-width*0.5;
+    double bottom=frame.horizon+DOOM_PROJECTION*(0.5-sprite.elevation)/sprite.depth;
+    double top=bottom-height;
+    int x0=math.max(0,math.floor(left)) as int;
+    int x1=math.min(DOOM_WIDTH,math.ceil(left+width)) as int;
+    int y0=math.max(0,math.floor(top)) as int;
+    int y1=math.min(DOOM_VIEW_HEIGHT,math.ceil(bottom)) as int;
+    int texture=((sprite.kind-1)*2+sprite.animation)*DOOM_SPRITE_PIXELS;
+    double light=sprite.kind==8?1:math.min(1,1.15/(1+sprite.depth*0.1));
+    for x in x0..x1 {
+        # Sprites are painted back-to-front, but still test each screen column
+        # against wall depth. Transparent texels leave previously drawn pixels intact.
+        if sprite.depth<frame.depth[x] {
+            int tx=math.clamp((x-left)*32/width,0,31) as int;
+            for y in y0..y1 {
+                int ty=math.clamp((y-top)*48/height,0,47) as int;
+                u32 color=frame.sprites[texture+ty*32+tx];
+                if color!=0 {
+                    if sprite.hurt {color=doomRGB(220,((color>>8)&255) as int/3,(color&255) as int/3);}
+                    frame.put(x,y,doomShade(color,light));
+                }
+            }
+        }
+    }
+}
+
+void doomSprites(&DoomFrame frame,DoomState state,double alpha) {
+    frame.billboards.clear();
+    for i in 0..state.enemies.length() {
+        DoomBillboard sprite;
+        sprite.x=math.lerp(state.enemies[i].previousX,state.enemies[i].x,alpha);
+        sprite.y=math.lerp(state.enemies[i].previousY,state.enemies[i].y,alpha);
+        sprite.kind=state.enemies[i].health<=0?9:state.enemies[i].kind;
+        sprite.width=sprite.kind==9?0.65:state.enemies[i].kind==3?0.65:0.52;
+        sprite.height=sprite.kind==9?0.18:state.enemies[i].kind==3?1.0:0.87;
+        sprite.elevation=0; sprite.animation=((state.elapsed*5) as int+(i as int))%2;
+        sprite.hurt=state.enemies[i].hurt>0;
+        frame.billboards.push(sprite);
+    }
+    for i in 0..state.pickups.length() {
+        if state.pickups[i].active {
+            DoomBillboard sprite;
+            sprite.x=state.pickups[i].x; sprite.y=state.pickups[i].y;
+            sprite.width=0.38; sprite.height=0.45; sprite.elevation=0;
+            sprite.kind=state.pickups[i].kind; sprite.animation=0; sprite.hurt=false;
+            frame.billboards.push(sprite);
+        }
+    }
+    for i in 0..state.projectiles.length() {
+        if state.projectiles[i].active {
+            DoomBillboard sprite;
+            sprite.x=math.lerp(state.projectiles[i].previousX,state.projectiles[i].x,alpha);
+            sprite.y=math.lerp(state.projectiles[i].previousY,state.projectiles[i].y,alpha);
+            sprite.width=0.3; sprite.height=0.4; sprite.elevation=0.2;
+            sprite.kind=8; sprite.animation=(state.elapsed*12 as int)%2; sprite.hurt=false;
+            frame.billboards.push(sprite);
+        }
+    }
+    for i in 0..frame.billboards.length() {
+        frame.billboards[i].depth=(frame.billboards[i].x-frame.cameraX)*frame.directionX+(frame.billboards[i].y-frame.cameraY)*frame.directionY;
+    }
+    # Insertion sort is appropriate for this small, almost-sorted actor list.
+    # Sort camera-space depth, not radial distance, so overlapping billboards agree.
+    for i in 1..frame.billboards.length() {
+        var value=frame.billboards[i]; int j=(i as int)-1;
+        while j>=0 && frame.billboards[j].depth<value.depth {frame.billboards[j+1]=frame.billboards[j];j-=1;}
+        frame.billboards[j+1]=value;
+    }
+    for i in 0..frame.billboards.length() {doomDrawSprite(frame,frame.billboards[i]);}
+}
+
+void doomWeapon(&DoomFrame frame,DoomState state) {
+    int sway=(math.sin(state.player.walk)*2) as int;
+    int recoil=(state.player.muzzle/0.12*7) as int;
+    int center=160+sway; int base=156-recoil;
+    int pump=(math.sin((1-state.player.fireCooldown/0.6)*math.pi)*7) as int;
+    # All weapon art uses the same framebuffer primitives as the HUD. The dark
+    # outline is drawn first, then bevels, receiver, barrel, grip, and hands.
+    frame.rect(center-40,base-13,80,27,0x171A14);
+    frame.rect(center-37,base-10,24,21,0x52623B);frame.rect(center+16,base-10,24,21,0x52623B);
+    frame.rect(center-29,base-18,19,16,0x9E7555);frame.rect(center+12,base-18,19,16,0x9E7555);
+    frame.rect(center-17,base-32,34,35,0x131719);
+    frame.rect(center-14,base-29,28,32,0x555C5B);frame.rect(center-11,base-27,6,27,0x818887);
+    frame.rect(center+8,base-28,4,28,0x2A3030);
+    frame.rect(center-9,base-59,18,37,0x141A1D);
+    frame.rect(center-6,base-57,12,35,0x737F7D);frame.rect(center-3,base-57,3,35,0xA0AAA5);
+    frame.rect(center+4,base-56,3,35,0x3A4444);
+    frame.rect(center-11,base-60,22,5,0x252A2B);frame.rect(center-6,base-60,12,2,0x0C1011);
+    frame.rect(center-14,base-18+pump,28,9,0x74533A);
+    for i in 0..4 {frame.rect(center-12+i*7,base-17+pump,2,7,0x3D3027);}
+    if state.player.muzzle>0 {
+        frame.rect(center-5,base-80,10,26,0xF9A52B);
+        frame.rect(center-20,base-70,40,9,0xE9691B);
+        frame.rect(center-12,base-76,24,16,0xFFCF4A);
+        frame.rect(center-4,base-75,8,19,0xFFF1B0);
+    }
+}
+
+void doomHud(&DoomFrame frame,DoomState state) {
+    frame.rect(0,168,320,32,0x3F4240);frame.rect(0,168,320,2,0x9B9E8C);
+    frame.rect(0,170,320,1,0x202524);
+    for i in 0..5 {frame.rect(i*64,172,1,27,0x262C29);}
+    doomText(frame,7,175,"SHELLS",0xC3BEA0);doomText(frame,68,175,"HEALTH",0xC3BEA0);
+    doomText(frame,190,175,"ARMOR",0xC3BEA0);doomText(frame,258,175,"KILLS",0xC3BEA0);
+    doomText(frame,8,184,state.player.shells as string,0xEACD64,2);
+    doomText(frame,69,184,state.player.health as string,state.player.health<30?0xF17450:0xD6DBB9,2);
+    doomText(frame,191,184,state.player.armor as string,0xA6C0AA,2);
+    doomText(frame,257,187,(state.kills as string)+"/"+(state.enemies.length() as string),0xD6DBB9);
+    # A tiny status portrait makes health changes visible without reading a number.
+    frame.rect(145,173,29,27,0x1F2823);frame.rect(150,176,19,23,0xAB8060);
+    frame.rect(148,173,23,8,0x596B42);frame.rect(151,175,17,2,0x7F8C54);
+    frame.rect(152,184,5,2,0x262723);frame.rect(163,184,4,2,0x262723);
+    frame.rect(158,185,3,7,0x795239);frame.rect(154,195,12,2,0x4C3025);
+    if state.player.health<55 {frame.rect(163,188,3,7,0x982C22);}
+    if state.player.key {frame.rect(131,177,5,12,0xE1C14A);frame.rect(128,175,10,5,0xE1C14A);}
+}
+
+void doomMap(&DoomFrame frame,DoomState state) {
+    frame.rect(4,107,64,58,0x0B1214);
+    for y in 0..state.level.height {for x in 0..state.level.width {
+        int material=state.level.tile(x,y);
+        u32 color=material==0?0x293333:material==4?0xA18B41:0x747B71;
+        if state.level.cell(x,y)=='X' {color=0x52A96B;}
+        frame.rect(6+x*3,109+y*3,2,2,color);
+    }}
+    for i in 0..state.enemies.length() {
+        if state.enemies[i].health>0 {frame.put(6+(state.enemies[i].x*3 as int),109+(state.enemies[i].y*3 as int),0xE55742);}
+    }
+    frame.rect(5+(state.player.x*3 as int),108+(state.player.y*3 as int),3,3,0xE4D681);
+}
+
+export void doomRender(&DoomFrame frame,DoomState state,double alpha,bool map,bool paused,double fps) {
+    frame.cameraX=math.lerp(state.player.previousX,state.player.x,alpha);
+    frame.cameraY=math.lerp(state.player.previousY,state.player.y,alpha);
+    double turn=state.player.angle-state.player.previousAngle;
+    if turn>math.pi {turn-=math.tau;}else if turn< -math.pi {turn+=math.tau;}
+    double angle=state.player.previousAngle+turn*alpha;
+    frame.directionX=math.cos(angle);frame.directionY=math.sin(angle);
+    frame.horizon=84+(state.player.pitch*32+math.sin(state.player.walk)*0.7 as int);
+    doomPlanes(frame,state);doomWalls(frame,state);doomSprites(frame,state,alpha);
+    frame.rect(158,83,5,1,0xC7C6AB);frame.rect(160,81,1,5,0xC7C6AB);
+    doomWeapon(frame,state);
+    if state.player.damageFlash>0 {
+        # Additive red tint is applied only on damaged frames, not on every pixel
+        # of the normal render path. The HUD stays readable because it is drawn later.
+        int intensity=(state.player.damageFlash/0.35*55) as int;
+        for i in 0..DOOM_WIDTH*DOOM_VIEW_HEIGHT {
+            u32 c=frame.pixels[i];int red=math.min(255,((c>>16)&255)+intensity) as int;
+            frame.pixels[i]=doomRGB(red,((c>>8)&255) as int,(c&255) as int);
+        }
+    }
+    if map {doomMap(frame,state);}
+    doomHud(frame,state);
+    doomText(frame,5,4,"IRON SECTOR",0xB5B89C);
+    doomText(frame,270,4,(fps as int as string)+" FPS",0x818E82);
+    if state.messageTime>0 {
+        frame.rect(0,14,320,11,0x111916);
+        doomText(frame,4,16,state.message,0xD7C582);
+    }
+    if paused || state.phase!=DOOM_PLAYING {
+        for i in 0..frame.pixels.length() {frame.pixels[i]=(frame.pixels[i]&0xFEFEFE)>>1;}
+        frame.rect(28,60,264,64,0x111A18);frame.rect(28,60,264,2,0x9C844E);
+        string title=paused?"PAUSED":state.phase==DOOM_WON?"SECTOR SECURED":"YOU DIED";
+        doomText(frame,48,73,title,state.phase==DOOM_DEAD?0xD77B55:0xD7C582,2);
+        doomText(frame,48,101,paused?"P OR CLICK TO RESUME":"R TO RESTART - ESC TO QUIT",0xAAB4A0);
+    }
+}

@@ -1,0 +1,33 @@
+import std.internal.core;
+import std.memory;
+# Eager, owning transformations. values() is a borrowed read-only view.
+export struct Sequence<T> {
+    private T[] storage;
+    Sequence() {}
+    Sequence(new T[] source) { storage=core.___take(source); }
+    usize size() const {return storage.size();}
+    const &T at(usize index) const {return storage[index];}
+    const T[..] values() const {return storage[0..storage.size()];}
+    T[] toArray() const {return memory.copy(storage);}
+    Sequence<T> take(usize count) const {
+        T[] result; for i in 0..storage.size() {if i>=count {break;} result.push(memory.copy(storage[i]));} return Sequence<T>(result);
+    }
+    Sequence<T> skip(usize count) const {
+        T[] result; for i in count..storage.size() {result.push(memory.copy(storage[i]));} return Sequence<T>(result);
+    }
+    Sequence<T> reversed() const {
+        T[] result; usize i=storage.size(); while i>0 {i-=1; result.push(memory.copy(storage[i]));} return Sequence<T>(result);
+    }
+    Sequence<T> filter<F>(F predicate) const {
+        T[] result; for i in 0..storage.size() {if predicate(storage[i]) {result.push(memory.copy(storage[i]));}} return Sequence<T>(result);
+    }
+    Sequence<U> map<U,F>(F mapper) const {
+        U[] result; for i in 0..storage.size() {result.push(mapper(storage[i]));} return Sequence<U>(result);
+    }
+    U reduce<U,F>(U initial,F reducer) const {
+        for i in 0..storage.size() {initial=reducer(initial,storage[i]);} return initial;
+    }
+    bool any<F>(F predicate) const {for i in 0..storage.size() {if predicate(storage[i]) {return true;}} return false;}
+    bool all<F>(F predicate) const {for i in 0..storage.size() {if !predicate(storage[i]) {return false;}} return true;}
+    void each<F>(F callback) const {for i in 0..storage.size() {callback(storage[i]);}}
+};

@@ -1,0 +1,35 @@
+import doom.model;
+import doom.config;
+
+export void doomSpawnEnemy(&DoomState state,double x,double y,int kind) {
+    DoomEnemy enemy;
+    enemy.x=x; enemy.y=y; enemy.previousX=x; enemy.previousY=y;
+    enemy.kind=kind; enemy.health=kind==3?105:kind==2?70:55;
+    enemy.attack=0.8+state.enemies.length()*0.13;
+    state.enemies.push(enemy);
+}
+export void doomSpawnPickup(&DoomState state,double x,double y,int kind) {
+    DoomPickup pickup; pickup.x=x; pickup.y=y; pickup.kind=kind;
+    state.pickups.push(pickup);
+}
+export void doomReset(&DoomState state) {
+    # Reset is the only place that allocates actors. Projectiles reuse fixed slots;
+    # death does not erase enemies, so renderer indices remain valid for corpses.
+    state.level.reset(); state.player=DoomPlayer();
+    state.enemies.clear(); state.pickups.clear(); state.projectiles.resize(48);
+    for i in 0..state.projectiles.length() {state.projectiles[i]=DoomProjectile();}
+    state.random.seed(0x51EC70);
+    state.phase=DOOM_PLAYING; state.kills=0; state.shots=0;
+    state.elapsed=0; state.flowTimer=0; state.messageTime=4;
+    state.message="IRON SECTOR - FIND THE KEY AND CLEAR THE FACILITY";
+    doomSpawnEnemy(state,6.4,3.6,1); doomSpawnEnemy(state,9.5,2.5,2);
+    doomSpawnEnemy(state,15.5,3.5,1); doomSpawnEnemy(state,10.5,8.5,1);
+    doomSpawnEnemy(state,3.5,8.5,2); doomSpawnEnemy(state,16.5,9.5,3);
+    doomSpawnEnemy(state,10.5,13.5,1); doomSpawnEnemy(state,3.5,15.5,1);
+    doomSpawnEnemy(state,17.2,15.5,3);
+    doomSpawnPickup(state,4.5,2.5,4); doomSpawnPickup(state,9.5,4.5,4);
+    doomSpawnPickup(state,3.5,10.5,5); doomSpawnPickup(state,13.5,8.5,6);
+    doomSpawnPickup(state,17.5,12.5,4); doomSpawnPickup(state,8.5,15.5,5);
+    doomSpawnPickup(state,17.5,2.5,7);
+    state.level.rebuildFlow(3,3);
+}

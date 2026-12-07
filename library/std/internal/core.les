@@ -1,0 +1,28 @@
+extern "runtime.core" {
+    # Compiler/runtime boundary. These operations require the target runtime.
+    export void ___panic(string message);
+    export u64 ___identity();
+    export double ___monotonic();
+    export long ___wallMillis();
+    export void ___sleepSeconds(double seconds);
+    export u64 ___entropy();
+
+    # Transfer an owned value; used when implementing generic containers.
+    export T ___take<T>(&T value);
+    # Representation primitives for generic nullable storage.
+    export T ___extract<T>(&T? value);
+    export &T ___slot<T>(&T? value);
+    export const &T ___readSlot<T>(const &T? value);
+    export usize ___keySize<T>(const &T value);
+    export byte ___keyByte<T>(const &T value,usize index);
+    export const void* ___objectAddress<T>(const &T value);
+    # OS thread creation; the supplied closure must own all captures.
+    export struct Background<T>{bool ___ready() const;T ___get();};
+    export Background<R> ___background<R,F>(escapes F callback);
+    # Raw allocator boundary; alignment and overflow policy live in std.memory.
+    export unsafe void* ___heapAllocate(usize bytes);
+    export unsafe void ___heapFree(void* pointer);
+
+    export (u64, u64, u64, u64) ___allocationCounts();
+    export bool ___allocationStatsEnabled();
+}

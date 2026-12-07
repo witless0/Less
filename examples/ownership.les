@@ -1,0 +1,21 @@
+int destroyed = 0;
+
+class Player {
+    int health = 100;
+    Player(int initialHealth) { health = initialHealth; }
+    ~Player() { destroyed += 1; }
+    int getHealth() { return health; }
+};
+
+int main() {
+    {
+        Player first(42);
+        {
+            &Player reference = first;
+            reference.health += 1;
+        }
+        var second = first;
+        if second.health != 43 { return 1; }
+    }
+    return destroyed;
+}

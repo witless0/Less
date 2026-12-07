@@ -1,0 +1,140 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Less Programming Language",
+  "scopeName": "source.less-lang",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "name": "entity.name.function.less-lang",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*(?:<[^;{}()]+>)?\\s*\\()"
+    },
+    {
+      "name": "keyword.operator.less-lang",
+      "match": "\\?\\?|\\?\\.|\\.\\.=|\\.\\.|->|[+*/%=!~^&|<>?:-]"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.number-sign.less-lang",
+      "begin": "#",
+      "end": "$"
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.interpolated.less-lang",
+          "begin": "\\$\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "match": "\\{\\{|\\}\\}",
+              "name": "constant.character.escape.less-lang"
+            },
+            {
+              "begin": "(?<!\\{)\\{(?!\\{)",
+              "end": "\\}",
+              "name": "meta.interpolation.less-lang",
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.less-lang",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.less-lang",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.less-lang",
+          "match": "\\\\(?:[ntr\\\\\"\\x270]|x[0-9A-Fa-f]{2})"
+        },
+        {
+          "name": "invalid.illegal.escape.less-lang",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.less-lang",
+          "match": "\\b(?:void|bool|char|byte|short|int|long|float|double|string|type|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|usize|isize|var)\\b"
+        },
+        {
+          "match": "\\b(class|struct|interface|enum|exception)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.less-lang"
+            },
+            "2": {
+              "name": "entity.name.type.less-lang"
+            }
+          }
+        },
+        {
+          "name": "storage.type.less-lang",
+          "match": "\\b(?:class|struct|interface|enum|exception)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "constant.language.less-lang",
+          "match": "\\b(?:true|false|null)\\b"
+        },
+        {
+          "name": "variable.language.less-lang",
+          "match": "\\b(?:this|super)\\b"
+        },
+        {
+          "name": "keyword.control.less-lang",
+          "match": "\\b(?:import|from|export|as|extern|static|operator|extends|implements|virtual|override|final|abstract|extension|get|set|public|private|protected|new|mut|const|unsafe|inline|sizeof|alignas|packed|offsetof|if|else|while|for|in|break|continue|return|switch|case|default|try|catch|throw|throws|async|await|comptime|defer|test|delegate|escapes|invalidates)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "name": "constant.numeric.less-lang",
+      "match": "\\b(?:0[xX][0-9A-Fa-f_]+|0[bB][01_]+|[0-9][0-9_]*(?:\\.(?!\\.)[0-9_]*)?(?:[eE][+-]?[0-9_]+)?[fF]?)\\b"
+    }
+  }
+}

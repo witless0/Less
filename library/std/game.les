@@ -1,0 +1,14 @@
+import std.cframe;
+import std.vector;
+
+# Reusable value component, suitable for ComponentStore<Transform>.
+export struct Transform {
+    CFrame frame;
+    Transform() {}
+    Transform(CFrame initial) { frame = initial; }
+    this translate(Vector3<float> offset) { frame = frame + offset; }
+    this rotate(float x, float y, float z) { frame = frame * CFrame.Angles(x, y, z); }
+    Vector3<float> position() const { return frame.Position; }
+    Vector3<float> forward() const { return frame.LookVector; }
+};
+export interface Updatable { void update(float delta); };

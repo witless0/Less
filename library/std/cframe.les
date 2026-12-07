@@ -1,0 +1,216 @@
+import std.math;
+import std.vector;
+
+export enum RotationOrder { XYZ, XZY, YXZ, YZX, ZXY, ZYX };
+
+struct FrameQuaternion { double x; double y; double z; double w; };
+
+# Rigid transform. Basis columns are right, up, back; LookVector is -back.
+export struct CFrame {
+    private: {
+        Vector3<float> position;
+        Vector3<float> right = Vector3<float>(1, 0, 0);
+        Vector3<float> up = Vector3<float>(0, 1, 0);
+        Vector3<float> back = Vector3<float>(0, 0, 1);
+    };
+    CFrame() {}
+    CFrame(Vector3<float> value) { position = value; }
+    CFrame(Vector3<float> at, Vector3<float> target) {
+        var frame = CFrame.lookAt(at,target);
+        position=frame.position;right=frame.right;up=frame.up;back=frame.back;
+    }
+    CFrame(float x, float y, float z) { position = Vector3<float>(x, y, z); }
+    CFrame(float x, float y, float z, float r00, float r01, float r02,
+           float r10, float r11, float r12, float r20, float r21, float r22) {
+        position = Vector3<float>(x,y,z);
+        right = Vector3<float>(r00,r10,r20);
+        up = Vector3<float>(r01,r11,r21);
+        back = Vector3<float>(r02,r12,r22);
+    }
+    CFrame(float x, float y, float z, float qx, float qy, float qz, float qw) {
+        position = Vector3<float>(x,y,z);
+        float length = math.sqrt(qx*qx+qy*qy+qz*qz+qw*qw) as float;
+        if length > 0 {
+            qx /= length; qy /= length; qz /= length; qw /= length;
+            right = Vector3<float>(1-2*(qy*qy+qz*qz), 2*(qx*qy+qz*qw), 2*(qx*qz-qy*qw));
+            up = Vector3<float>(2*(qx*qy-qz*qw), 1-2*(qx*qx+qz*qz), 2*(qy*qz+qx*qw));
+            back = Vector3<float>(2*(qx*qz+qy*qw), 2*(qy*qz-qx*qw), 1-2*(qx*qx+qy*qy));
+        }
+    }
+    Vector3<float> Position { get -> position; }
+    Vector3<float> RightVector { get -> right; }
+    Vector3<float> UpVector { get -> up; }
+    Vector3<float> LookVector { get -> back * -1.0f; }
+    Vector3<float> XVector { get -> right; }
+    Vector3<float> YVector { get -> up; }
+    Vector3<float> ZVector { get -> back; }
+    float X { get -> position.x; }
+    float Y { get -> position.y; }
+    float Z { get -> position.z; }
+    CFrame Rotation { get -> CFrame.fromMatrix(Vector3<float>(),right,up,back); }
+    static CFrame identity() { return CFrame(); }
+    static CFrame fromMatrix(Vector3<float> pos, Vector3<float> x, Vector3<float> y, Vector3<float> z) {
+        CFrame result; result.position=pos; result.right=x; result.up=y; result.back=z; return result;
+    }
+    static CFrame fromMatrix(Vector3<float> pos, Vector3<float> x, Vector3<float> y) {
+        return CFrame.fromMatrix(pos,x,y,x.cross(y).unit());
+    }
+    static CFrame lookAlong(Vector3<float> at, Vector3<float> direction, Vector3<float> upVector = Vector3<float>(0,1,0)) {
+        if direction.length() == 0 { return CFrame(at); }
+        var z = direction.unit() * -1.0f;
+        var x = upVector.cross(z);
+        if x.length() < 0.000001f {
+            var fallback = math.abs(z.y) < 0.99 ? Vector3<float>(0,1,0) : Vector3<float>(1,0,0);
+            x = fallback.cross(z);
+        }
+        x = x.unit();
+        return CFrame.fromMatrix(at,x,z.cross(x),z);
+    }
+    static CFrame lookAt(Vector3<float> at, Vector3<float> target, Vector3<float> upVector = Vector3<float>(0,1,0)) {
+        return CFrame.lookAlong(at,target-at,upVector);
+    }
+    static CFrame fromAxisAngle(Vector3<float> axis, float angle) {
+        if axis.length() == 0 { return CFrame(); }
+        var a=axis.unit(); float s=math.sin(angle*0.5f) as float;
+        return CFrame(0,0,0,a.x*s,a.y*s,a.z*s,math.cos(angle*0.5f) as float);
+    }
+    static CFrame fromRotationBetweenVectors(Vector3<float> source, Vector3<float> target) {
+        if source.length()==0 || target.length()==0 {return CFrame();}
+        var a=source.unit(); var b=target.unit(); double dot=math.clamp(a.dot(b),-1,1);
+        if dot>0.999999 {return CFrame();}
+        if dot< -0.999999 {
+            var axis=a.cross(Vector3<float>(1,0,0));
+            if axis.length()<0.00001f {axis=a.cross(Vector3<float>(0,1,0));}
+            return CFrame.fromAxisAngle(axis,math.pi as float);
+        }
+        var axis=a.cross(b);return CFrame(0,0,0,axis.x,axis.y,axis.z,(1+dot) as float);
+    }
+    static CFrame fromEulerAngles(float x,float y,float z,RotationOrder order=RotationOrder.XYZ) {
+        var rx=CFrame.fromAxisAngle(Vector3<float>(1,0,0),x);
+        var ry=CFrame.fromAxisAngle(Vector3<float>(0,1,0),y);
+        var rz=CFrame.fromAxisAngle(Vector3<float>(0,0,1),z);
+        return switch order {
+            case RotationOrder.XYZ: (rx*ry*rz);
+            case RotationOrder.XZY: (rx*rz*ry);
+            case RotationOrder.YXZ: (ry*rx*rz);
+            case RotationOrder.YZX: (ry*rz*rx);
+            case RotationOrder.ZXY: (rz*rx*ry);
+            case RotationOrder.ZYX: (rz*ry*rx);
+        };
+    }
+    static CFrame Angles(float rx, float ry, float rz) {
+        return CFrame.fromAxisAngle(Vector3<float>(1,0,0),rx) *
+               CFrame.fromAxisAngle(Vector3<float>(0,1,0),ry) *
+               CFrame.fromAxisAngle(Vector3<float>(0,0,1),rz);
+    }
+    static CFrame fromEulerAnglesXYZ(float rx, float ry, float rz) { return CFrame.Angles(rx,ry,rz); }
+    static CFrame fromEulerAnglesYXZ(float rx, float ry, float rz) {
+        return CFrame.fromAxisAngle(Vector3<float>(0,1,0),ry) *
+               CFrame.fromAxisAngle(Vector3<float>(1,0,0),rx) *
+               CFrame.fromAxisAngle(Vector3<float>(0,0,1),rz);
+    }
+    static CFrame fromOrientation(float rx, float ry, float rz) { return CFrame.fromEulerAnglesYXZ(rx,ry,rz); }
+    Vector3<float> VectorToWorldSpace(Vector3<float> v) const { return right*v.x+up*v.y+back*v.z; }
+    Vector3<float> VectorToObjectSpace(Vector3<float> v) const { return Vector3<float>(right.dot(v),up.dot(v),back.dot(v)); }
+    Vector3<float> PointToWorldSpace(Vector3<float> v) const { return position+VectorToWorldSpace(v); }
+    Vector3<float> PointToObjectSpace(Vector3<float> v) const { return VectorToObjectSpace(v-position); }
+    CFrame Inverse() const {
+        var x=Vector3<float>(right.x,up.x,back.x);
+        var y=Vector3<float>(right.y,up.y,back.y);
+        var z=Vector3<float>(right.z,up.z,back.z);
+        return CFrame.fromMatrix(VectorToObjectSpace(position)*-1.0f,x,y,z);
+    }
+    CFrame operator*(CFrame other) const {
+        return CFrame.fromMatrix(PointToWorldSpace(other.position),VectorToWorldSpace(other.right),VectorToWorldSpace(other.up),VectorToWorldSpace(other.back));
+    }
+    Vector3<float> operator*(Vector3<float> point) const { return PointToWorldSpace(point); }
+    CFrame operator+(Vector3<float> offset) const { return CFrame.fromMatrix(position+offset,right,up,back); }
+    CFrame operator-(Vector3<float> offset) const { return CFrame.fromMatrix(position-offset,right,up,back); }
+    CFrame ToWorldSpace(CFrame other) const { return this * other; }
+    CFrame ToObjectSpace(CFrame other) const { return Inverse() * other; }
+    CFrame Orthonormalize() const {
+        var x=right.unit(); var y=(up-x*x.dot(up)).unit();
+        if x.length()==0 || y.length()==0 { return CFrame(position); }
+        return CFrame.fromMatrix(position,x,y,x.cross(y));
+    }
+    private FrameQuaternion quaternion() const {
+        double trace=right.x+up.y+back.z;
+        if trace>0 {
+            double s=math.sqrt(trace+1)*2;
+            return FrameQuaternion((up.z-back.y)/s,(back.x-right.z)/s,(right.y-up.x)/s,s/4);
+        }
+        if right.x>up.y && right.x>back.z {
+            double s=math.sqrt(1+right.x-up.y-back.z)*2;
+            return FrameQuaternion(s/4,(up.x+right.y)/s,(back.x+right.z)/s,(up.z-back.y)/s);
+        }
+        if up.y>back.z {
+            double s=math.sqrt(1+up.y-right.x-back.z)*2;
+            return FrameQuaternion((up.x+right.y)/s,s/4,(back.y+up.z)/s,(back.x-right.z)/s);
+        }
+        double s=math.sqrt(1+back.z-right.x-up.y)*2;
+        return FrameQuaternion((back.x+right.z)/s,(back.y+up.z)/s,s/4,(right.y-up.x)/s);
+    }
+    CFrame Lerp(CFrame goal,float alpha) const {
+        var a=quaternion(); var b=goal.quaternion();
+        double dot=a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w;
+        if dot<0 { b.x=-b.x; b.y=-b.y; b.z=-b.z; b.w=-b.w; dot=-dot; }
+        double wa=1-alpha; double wb=alpha;
+        if dot<0.9995 {
+            double angle=math.acos(math.clamp(dot,-1,1)); double divisor=math.sin(angle);
+            wa=math.sin((1-alpha)*angle)/divisor; wb=math.sin(alpha*angle)/divisor;
+        }
+        var p=position.lerp(goal.position,alpha);
+        return CFrame(p.x,p.y,p.z,(a.x*wa+b.x*wb) as float,(a.y*wa+b.y*wb) as float,
+                      (a.z*wa+b.z*wb) as float,(a.w*wa+b.w*wb) as float);
+    }
+    bool FuzzyEq(CFrame other,float epsilon=0.00001f) const {
+        return position.distance(other.position)<=epsilon && right.distance(other.right)<=epsilon &&
+               up.distance(other.up)<=epsilon && back.distance(other.back)<=epsilon;
+    }
+    (float,float,float,float,float,float,float,float,float,float,float,float) GetComponents() const {
+        return (position.x,position.y,position.z,right.x,up.x,back.x,right.y,up.y,back.y,right.z,up.z,back.z);
+    }
+    (Vector3<float>,float) ToAxisAngle() const {
+        var q=quaternion();
+        if q.w<0 {q.x=-q.x;q.y=-q.y;q.z=-q.z;q.w=-q.w;}
+        double angle=2*math.acos(math.clamp(q.w,-1,1));
+        double s=math.sqrt(math.max(0,1-q.w*q.w));
+        if s<0.000001 { return (Vector3<float>(1,0,0),0.0f); }
+        return (Vector3<float>((q.x/s) as float,(q.y/s) as float,(q.z/s) as float),angle as float);
+    }
+    (float,float,float) ToEulerAnglesXYZ() const {
+        double y=math.asin(math.clamp(back.x,-1,1));
+        if math.abs(math.cos(y))>0.000001 { return (math.atan2(-back.y,back.z) as float,y as float,math.atan2(-up.x,right.x) as float); }
+        return (math.atan2(up.z,up.y) as float,y as float,0.0f);
+    }
+    (float,float,float) ToOrientation() const {
+        double x=math.asin(math.clamp(-back.y,-1,1));
+        if math.abs(math.cos(x))>0.000001 { return (x as float,math.atan2(back.x,back.z) as float,math.atan2(right.y,up.y) as float); }
+        return (x as float,math.atan2(-right.z,right.x) as float,0.0f);
+    }
+    (float,float,float) ToEulerAnglesYXZ() const { return ToOrientation(); }
+    float AngleBetween(CFrame other) const {
+        var a=quaternion(); var b=other.quaternion();
+        return (2*math.acos(math.clamp(math.abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w),0,1))) as float;
+    }
+    # Euler extraction: three.js rotation-matrix formulas; see THIRD_PARTY_NOTICES.md.
+    (float,float,float) ToEulerAngles(RotationOrder order=RotationOrder.XYZ) const {
+        return switch order {
+            case RotationOrder.XYZ: ToEulerAnglesXYZ();
+            case RotationOrder.YXZ: ToOrientation();
+            case RotationOrder.ZXY: math.abs(up.z)<0.9999999 ?
+                (math.asin(math.clamp(up.z,-1,1)) as float, math.atan2(-right.z,back.z) as float, math.atan2(-up.x,up.y) as float) :
+                (math.asin(math.clamp(up.z,-1,1)) as float,0.0f,math.atan2(right.y,right.x) as float);
+            case RotationOrder.ZYX: math.abs(right.z)<0.9999999 ?
+                (math.atan2(up.z,back.z) as float,math.asin(math.clamp(-right.z,-1,1)) as float,math.atan2(right.y,right.x) as float) :
+                (0.0f,math.asin(math.clamp(-right.z,-1,1)) as float,math.atan2(-up.x,up.y) as float);
+            case RotationOrder.YZX: math.abs(right.y)<0.9999999 ?
+                (math.atan2(-back.y,up.y) as float,math.atan2(-right.z,right.x) as float,math.asin(math.clamp(right.y,-1,1)) as float) :
+                (0.0f,math.atan2(back.x,back.z) as float,math.asin(math.clamp(right.y,-1,1)) as float);
+            case RotationOrder.XZY: math.abs(up.x)<0.9999999 ?
+                (math.atan2(up.z,up.y) as float,math.atan2(back.x,right.x) as float,math.asin(math.clamp(-up.x,-1,1)) as float) :
+                (math.atan2(-back.y,back.z) as float,0.0f,math.asin(math.clamp(-up.x,-1,1)) as float);
+        };
+    }
+
+};

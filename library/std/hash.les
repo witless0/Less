@@ -1,0 +1,7 @@
+import std.internal.core;
+# FNV-1a over bytes. Numeric keys expose their canonical representation via core.
+export u64 hashValue<T>(T value){
+    u64 result=0xCBF29CE484222325 as u64;
+    for i in 0..core.___keySize(value){result=(result ^^ (core.___keyByte(value,i) as u64))*(1099511628211 as u64);}
+    return result;
+}

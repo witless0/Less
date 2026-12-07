@@ -1,0 +1,19 @@
+import std.internal.core;
+# Half-open range. Unsigned distances avoid overflow across the signed boundary.
+export struct Range {
+    private long first=0; private long last=0; private long stride=1;
+    Range(long start,long stop,long step=1) {
+        if step==0 { core.___panic("zero range step"); } first=start;last=stop;stride=step;
+    }
+    usize size() const {
+        if stride>0 ? first>=last : first<=last {return 0;}
+        u64 distance=stride>0 ? (last as u64)-(first as u64) : (first as u64)-(last as u64);
+        u64 step=stride>0 ? stride as u64 : (0 as u64)-(stride as u64);
+        return (distance/step+(distance%step==0?0 as u64:1 as u64)) as usize;
+    }
+    long at(usize index) const {
+        if index>=size() {core.___panic("range index out of bounds");}
+        return ((first as u64)+(index as u64)*(stride as u64)) as long;
+    }
+    long[] toArray() const {long[] result; for i in 0..size() {result.push(at(i));} return result;}
+};

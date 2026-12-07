@@ -1,0 +1,51 @@
+import std.internal.core;
+import std.math;
+# SplitMix64 has explicit wrapping u64 arithmetic and a specified bit stream.
+# It is suitable for games and sampling, not cryptographic secrets.
+export struct Random {
+    private u64 state=0;
+    Random() { state=core.___entropy(); }
+    Random(u64 seed) { state=seed; }
+    void seed(u64 value) { state=value; }
+    u64 nextU64() {
+        state+=0x9E3779B97F4A7C15 as u64;
+        u64 z=state;
+        z=(z ^^ (z>>30))*(0xBF58476D1CE4E5B9 as u64);
+        z=(z ^^ (z>>27))*(0x94D049BB133111EB as u64);
+        return z ^^ (z>>31);
+    }
+    double number() { return ((nextU64()>>11) as double) * (1.0/9007199254740992.0); }
+    double number(double minimum,double maximum) {
+        if !math.isFinite(minimum) || !math.isFinite(maximum) || minimum>maximum { core.___panic("invalid random bounds"); }
+        return math.lerp(minimum,maximum,number());
+    }
+    long integer(long minimum,long maximum) {
+        if minimum>maximum { core.___panic("invalid random bounds"); }
+        u64 width=(maximum as u64)-(minimum as u64)+1;
+        u64 bits=nextU64();
+        # A zero width is the full 64-bit interval. Rejection removes modulo bias.
+        if width!=0 {
+            u64 threshold=((0 as u64)-width)%width;
+            while bits<threshold { bits=nextU64(); }
+            bits%=width;
+        }
+        return ((minimum as u64)+bits) as long;
+    }
+    double normal(double mean=0,double deviation=1) {
+        if !math.isFinite(mean) || !math.isFinite(deviation) || deviation<0 { core.___panic("invalid normal distribution"); }
+        if deviation==0 { return mean; }
+        double u=number(); while u==0 {u=number();}
+        return mean+deviation*math.sqrt(-2*math.log(u))*math.cos(math.tau*number());
+    }
+    void shuffle<T>(&T[] values) {
+        usize count=values.size();
+        while count>1 { count-=1; usize at=integer(0,count as long) as usize;
+            if at!=count {T temporary=core.___take(values[count]); values[count]=core.___take(values[at]); values[at]=core.___take(temporary);}
+        }
+    }
+    bool chance(double probability) {
+        if !math.isFinite(probability) || probability<0 || probability>1 {core.___panic("invalid probability");}
+        return number()<probability;
+    }
+};
+

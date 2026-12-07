@@ -1,0 +1,46 @@
+import std.window;
+import std.time;
+import std.task;
+import std.ecs;
+import std.system;
+import std.math;
+
+struct Position { float x; float y; };
+
+int main() {
+    var args = system.arguments();
+    bool smoke = args.length() > 1 && args[1] == "--smoke";
+    var screen = Window(800, 450, "Less: first game", !smoke);
+    World world;
+    ComponentStore<Position> positions;
+    var player = world.create();
+    positions.set(player, Position(380, 205));
+    FrameClock clock;
+    int frames = 0;
+    while screen.isOpen() && (!smoke || frames < 3) {
+        double frameStart=time.now();
+        screen.poll();
+        if screen.keyPressed(window.KEY_ESCAPE) { screen.close(); }
+        double delta = clock.tick();
+        while clock.consumeStep() {
+            &Position position = positions.get(player);
+            float step = (220 * clock.fixedDelta()) as float;
+            if screen.keyDown(window.KEY_LEFT) { position.x -= step; }
+            if screen.keyDown(window.KEY_RIGHT) { position.x += step; }
+            if screen.keyDown(window.KEY_UP) { position.y -= step; }
+            if screen.keyDown(window.KEY_DOWN) { position.y += step; }
+            position.x = math.clamp(position.x, 0, screen.width() - 32) as float;
+            position.y = math.clamp(position.y, 0, screen.height() - 32) as float;
+        }
+        task.poll();
+        screen.clear(18, 22, 32);
+        &Position position = positions.get(player);
+        screen.rect(position.x as int, position.y as int, 32, 32, 70, 190, 255);
+        screen.text(16, 16, "Arrow keys: move. Escape: close.", 235, 235, 245);
+        screen.present();
+        frames += 1;
+        time.sleep(math.max(0,1.0/120-(time.now()-frameStart)));
+    }
+    world.destroy(player);
+    return 0;
+}

@@ -1,0 +1,103 @@
+import doom.frame;
+import doom.config;
+
+# Assets are generated once into CPU-readable atlases. Runtime rendering only
+# samples arrays; it never loads files or allocates textures in the frame loop.
+# Colors use 0x00RRGGBB; zero is reserved as sprite transparency.
+u32 doomWallPixel(int material,int x,int y) {
+    int noise=(x*17+y*31+x*y*3)%15;
+    if material==1 {
+        int offset=((y/8)%2)*8;
+        if y%8==0 || (x+offset)%16==0 {return doomRGB(33,28,26);}
+        return doomRGB(108+noise,45+noise/2,31+noise/3);
+    }
+    if material==2 {
+        if x%16==0 || y%16==0 {return doomRGB(30,33,35);}
+        return doomRGB(86+noise,89+noise,82+noise);
+    }
+    if material==3 {
+        if x==1 || x==30 || y==1 || y==30 {return doomRGB(94,116,120);}
+        if x%8==0 {return doomRGB(20,32,36);}
+        return doomRGB(36+noise/2,53+noise,58+noise);
+    }
+    if material==4 {
+        if x<2 || x>29 {return doomRGB(82,91,92);}
+        if y>10 && y<21 {
+            return ((x+y)/5)%2==0?doomRGB(192,145,38):doomRGB(27,29,28);
+        }
+        return doomRGB(54+noise,64+noise,64+noise);
+    }
+    # Floor and ceiling plates share a cache entry but receive different shading.
+    if x==0 || y==0 || x==31 || y==31 {return doomRGB(24,27,29);}
+    int value=((x/8+y/8)%2)*7+noise;
+    return doomRGB(57+value,60+value,56+value);
+}
+
+u32 doomSpritePixel(int kind,int frame,int x,int y) {
+    int ox=x-16;
+    if kind==8 {
+        int oy=y-24; int radius=ox*ox+oy*oy;
+        if radius<18 {return doomRGB(255,250,173);}
+        if radius<45+frame*12 {return doomRGB(255,172,36);}
+        if radius<80 {return doomRGB(191,54,16);}
+        return 0;
+    }
+    if kind==9 {
+        if y>38 && y<45 && ox*ox<(45-y)*12 {return doomRGB(100+(x*y)%30,20,17);}
+        return 0;
+    }
+    if kind>=4 {
+        if x<5 || x>26 || y<22 || y>44 {return 0;}
+        if kind==4 {
+            if y<27 {return doomRGB(105,78,37);}
+            if x%6==0 || y>41 {return doomRGB(47,42,30);}
+            return doomRGB(169,140,68);
+        }
+        if kind==5 {
+            if (x>=13 && x<=18) || (y>=31 && y<=35) {return doomRGB(213,39,30);}
+            return doomRGB(183,188,171);
+        }
+        if kind==6 {
+            if y<26 && (x<10 || x>22) {return 0;}
+            return x<9 || x>23?doomRGB(35,57,29):doomRGB(73,117,48);
+        }
+        if kind==7 {
+            if y<32 && ox*ox+(y-27)*(y-27)<35 {return doomRGB(241,204,61);}
+            if x>=14 && x<=18 && y>28 {return doomRGB(224,175,37);}
+            if y>38 && x>16 && x<23 {return doomRGB(224,175,37);}
+        }
+        return 0;
+    }
+    int sway=frame==0?-1:1;
+    u32 skin=kind==2?doomRGB(140,143,110):kind==3?doomRGB(180,64,35):doomRGB(143,79,55);
+    u32 shadow=kind==2?doomRGB(49,77,68):doomRGB(83,37,26);
+    # Separate legs and a one-pixel gait keep the silhouette readable at distance.
+    if y>=34 && y<47 {
+        if (x>=9+sway && x<=14+sway) || (x>=18-sway && x<=23-sway) {
+            return y>43?doomRGB(35,27,22):shadow;
+        }
+    }
+    if y>=18 && y<36 && ox*ox<100 {return x<12?shadow:skin;}
+    if y>=21 && y<34 && ((x>=3 && x<=7) || (x>=25 && x<=29)) {return skin;}
+    int hy=y-11;
+    if ox*ox+hy*hy<66 {
+        if y>=9 && y<=11 && ((x>=10 && x<=13)||(x>=18 && x<=21)) {return doomRGB(245,226,96);}
+        if y>=14 && y<=16 && x>=11 && x<=21 {return doomRGB(32,13,11);}
+        if y==14 && x%2==0 {return doomRGB(221,199,157);}
+        return skin;
+    }
+    if kind!=2 && y>=1 && y<=8 && ((x>=6 && x<=9 && x+y>=10)||(x>=23 && x<=26 && x-y<=23)) {
+        return doomRGB(196,174,121);
+    }
+    return 0;
+}
+
+export void doomBuildAssets(&DoomFrame frame) {
+    for material in 0..6 {for y in 0..32 {for x in 0..32 {
+        frame.walls[material*1024+y*32+x]=doomWallPixel(material,x,y);
+    }}}
+    for kind in 1..10 {for animation in 0..2 {for y in 0..48 {for x in 0..32 {
+        int offset=((kind-1)*2+animation)*DOOM_SPRITE_PIXELS;
+        frame.sprites[offset+y*32+x]=doomSpritePixel(kind,animation,x,y);
+    }}}}
+}

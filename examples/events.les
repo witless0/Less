@@ -1,0 +1,16 @@
+enum Event {
+    Move(int x, int y),
+    Quit
+};
+
+int handle(Event event) {
+    return switch event {
+        case Event.Move(x, y): x + y;
+        case Event.Quit: 0;
+    };
+}
+
+int main() {
+    var event = Event.Move(20, 22);
+    return handle(event);
+}

@@ -1,0 +1,2 @@
+Arrow keys move the square. Escape closes the game.
+Use --smoke for a three-frame run with a hidden window.

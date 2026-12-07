@@ -1,0 +1,28 @@
+import std.internal.core;
+export struct PoolHandle {
+    u64 owner=0;u32 index=0;u32 generation=0;
+    bool operator==(PoolHandle other) const{return owner==other.owner && index==other.index && generation==other.generation;}
+};
+# Generation counters never wrap: an exhausted slot is retired permanently.
+export class ObjectPool<T> {
+    private u64 identity=core.___identity();
+    private T?[] slots;private u32[] generations;private u32[] free;private usize count=0;
+    ObjectPool() {}
+    private ObjectPool(const &ObjectPool<T> source) {}
+    PoolHandle acquire(T value){
+        u32 index=0;
+        if free.size()==0 {
+            if slots.size()>=(0xFFFFFFFF as usize){core.___panic("pool capacity exceeded");}
+            index=slots.size() as u32;slots.push(null);generations.push(1);
+        }else{index=free.takeLast();}
+        slots[index]=value;count+=1;return PoolHandle(identity,index,generations[index]);
+    }
+    bool contains(PoolHandle handle) const{return handle.owner==identity && handle.index<slots.size() && generations[handle.index]==handle.generation && slots[handle.index]!=null;}
+    &T get(PoolHandle handle){if !contains(handle){core.___panic("invalid pool handle");}return core.___slot(slots[handle.index]);}
+    bool release(PoolHandle handle){
+        if !contains(handle){return false;}slots[handle.index]=null;count-=1;
+        if generations[handle.index]!=(0xFFFFFFFF as u32){generations[handle.index]+=1;free.push(handle.index);}return true;
+    }
+    usize size() const{return count;}
+    void clear(){for i in 0..slots.size(){if slots[i]!=null{release(PoolHandle(identity,i as u32,generations[i]));}}}
+};

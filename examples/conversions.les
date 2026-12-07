@@ -1,0 +1,27 @@
+import std.console;
+
+class Player {
+    int id;
+
+    Player(int value) { id = value; }
+
+    string operator as() { return $"Player #{id}"; }
+    int operator as() { return id; }
+};
+
+int main() {
+    int[] numbers;
+    numbers.push(10);
+    numbers.push(20);
+    numbers.push(30);
+
+    for (index, value) in numbers {
+        console.writeLine((index as string) + ": " + (value as string));
+    }
+
+    Player player(7);
+    console.writeLine(player as string);
+    console.writeLine((player as int) as string);
+
+    return 0;
+}
