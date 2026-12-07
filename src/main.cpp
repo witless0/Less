@@ -171,7 +171,7 @@ static Options options(int argc, char **argv) {
     o.roots.insert(o.roots.begin(), o.input.parent_path());
     return o;
 }
-static int run(const std::vector<std::string> &args) {
+static int run(const std::vector<std::string> &args, const fs::path &workingDirectory = {}) {
     std::vector<const char *> ptrs;
     for (auto &a : args)
         ptrs.push_back(a.c_str());
@@ -204,7 +204,8 @@ static int run(const std::vector<std::string> &args) {
     startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                        workingDirectory.empty() ? nullptr : workingDirectory.c_str(),
                         &startup, &process))
         throw std::runtime_error("could not start backend '" + args[0] + "' (Windows error " +
                                  std::to_string(GetLastError()) + "); check PATH or --backend");
@@ -219,6 +220,8 @@ static int run(const std::vector<std::string> &args) {
     if (pid < 0)
         throw std::runtime_error("cannot spawn backend");
     if (pid == 0) {
+        if (!workingDirectory.empty() && chdir(workingDirectory.c_str()) != 0)
+            _exit(127);
         execvp(ptrs[0], const_cast<char *const *>(ptrs.data()));
         _exit(127);
     }
@@ -359,7 +362,71 @@ static fs::path findBackend(const std::string &name) {
         }
     }
 #endif
-    throw std::runtime_error("could not resolve native backend '" + name + "' for build caching");
+    throw std::runtime_error("could not resolve native backend '" + name + "'; check PATH or --backend");
+}
+static int runNative(const std::vector<std::string> &args) {
+#ifdef _WIN32
+    const auto wide = [](std::string_view arg) {
+        return std::any_of(arg.begin(), arg.end(), [](unsigned char c) { return c >= 128; });
+    };
+    if (std::any_of(args.begin() + 1, args.end(), wide) || wide(pathText(fs::current_path()))) {
+        struct Staging {
+            fs::path path;
+            ~Staging() {
+                std::error_code error;
+                if (!path.empty())
+                    fs::remove_all(path, error);
+            }
+        } staging;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        auto directory = fs::temp_directory_path() /
+                         ("less-native-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(stamp));
+        if (!fs::create_directory(directory))
+            throw std::runtime_error("could not create native backend staging directory");
+        staging.path = directory;
+        auto command = args;
+        command.front() = pathText(findBackend(command.front()));
+        fs::path output, stagedOutput;
+        for (std::size_t index = 1; index < command.size(); ++index) {
+            const bool isOutput = args[index - 1] == "-o";
+            const bool isInclude = args[index - 1] == "-I";
+            if (!isOutput && !isInclude && command[index].starts_with('-'))
+                continue;
+            const auto path = fs::absolute(textPath(command[index]));
+            if (isOutput) {
+                output = path;
+                if (std::find(args.begin(), args.end(), "-E") != args.end())
+                    stagedOutput = "result.ii";
+                else if (std::find(args.begin(), args.end(), "-c") != args.end())
+                    stagedOutput = "result.obj";
+                else
+                    stagedOutput = "result.exe";
+                command[index] = pathText(stagedOutput);
+            } else if (isInclude || fs::exists(path)) {
+                if (!wide(pathText(path))) {
+                    command[index] = pathText(path);
+                    continue;
+                }
+                auto name = "input-" + std::to_string(index);
+                if (!isInclude)
+                    name += pathText(path.extension());
+                if (isInclude)
+                    fs::copy(path, directory / name, fs::copy_options::recursive);
+                else
+                    fs::copy_file(path, directory / name);
+                command[index] = name;
+            }
+        }
+        const auto status = run(command, directory);
+        if (!status && !output.empty() &&
+            !MoveFileExW((directory / stagedOutput).c_str(), output.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("could not publish native output (Windows error " +
+                                     std::to_string(GetLastError()) + ")");
+        return status;
+    }
+#endif
+    return run(args);
 }
 static int buildIncrementally(const Options &opts, const std::string &cpp,
                               std::vector<std::string> compileArgs, std::vector<std::string> linkArgs) {
@@ -390,7 +457,7 @@ static int buildIncrementally(const Options &opts, const std::string &cpp,
     write(source, cpp);
     auto preprocessArgs = compileArgs;
     preprocessArgs.insert(preprocessArgs.end(), {"-E", pathText(source), "-o", pathText(preprocessed)});
-    if (run(preprocessArgs))
+    if (runNative(preprocessArgs))
         throw std::runtime_error("native preprocessing failed; C++ retained at " + pathText(source));
     const auto preprocessedAt = std::chrono::steady_clock::now();
     const auto input = readFile(preprocessed);
@@ -428,7 +495,7 @@ static int buildIncrementally(const Options &opts, const std::string &cpp,
         fs::remove(pending);
         compileArgs.insert(compileArgs.end(),
                            {"-x", "c++-cpp-output", "-c", pathText(preprocessed), "-o", pathText(pending)});
-        if (run(compileArgs))
+        if (runNative(compileArgs))
             throw std::runtime_error("native compilation failed; C++ retained at " + pathText(source));
         // Publish the stamp last so a partial replacement never looks like a cache hit.
         fs::remove(selected.flags);
@@ -458,7 +525,7 @@ static int buildIncrementally(const Options &opts, const std::string &cpp,
 #endif
     } else {
         linkArgs.insert(linkArgs.begin(), {pathText(backend), pathText(selected.object)});
-        status = run(linkArgs);
+        status = runNative(linkArgs);
     }
     if (status == 0 && !opts.emitBuildInfo.empty()) {
         const auto finished = std::chrono::steady_clock::now();
@@ -503,7 +570,7 @@ static int buildLLVM(const Options &opts, Analysis &analysis) {
 #endif
         args.insert(args.end(), opts.linkArgs.begin(), opts.linkArgs.end());
     }
-    if (run(args)) {
+    if (runNative(args)) {
         std::cerr << "lessc: LLVM backend failed; intermediate retained at " << pathText(temporary) << '\n';
         return 1;
     }
@@ -706,7 +773,7 @@ int compile(int argc, char **argv) {
     if (opts.object)
         args.push_back("-c");
     args.insert(args.end(), linkArgs.begin(), linkArgs.end());
-    int result = run(args);
+    int result = runNative(args);
     if (!result) {
         if (!opts.keep) {
             std::error_code ec;

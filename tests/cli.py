@@ -63,6 +63,13 @@ with tempfile.TemporaryDirectory(prefix="less cli & (test) ") as folder:
     check("incremental_cache_is_bounded",len(list(cache.glob("entry-*.obj")))==4)
     result=run(source,"--incremental","-Os","-o",output)
     check("incremental_reuses_after_eviction",result.returncode==0 and "Reused native object" in result.stdout,result)
+    unicode_output=folder/"Юникод 🚀"/"program.exe"
+    result=run(source,"-o",unicode_output)
+    check("native_unicode_output",result.returncode==0 and subprocess.run([unicode_output],timeout=10).returncode==9,result)
+    result=run(source,"--incremental","-o",unicode_output)
+    check("incremental_unicode_miss",result.returncode==0 and "Compiled native object" in result.stdout,result)
+    result=run(source,"--incremental","-o",unicode_output)
+    check("incremental_unicode_hit",result.returncode==0 and "Reused native object" in result.stdout,result)
     source.write_text("int main() { return 7; }",encoding="utf-8")
     result=run(source,"--tokens")
     check("tokens",result.returncode==0 and "1:1  int" in result.stdout,result)

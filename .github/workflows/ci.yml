@@ -38,7 +38,7 @@ jobs:
       - name: Build compiler
         run: cmake --build build --parallel 2
       - name: Test compiler
-        run: ctest --test-dir build --output-on-failure --no-tests=error -j 1
+        run: ctest --test-dir build --output-on-failure --no-tests=error -j 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -90,4 +90,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $assets = @(Get-ChildItem -LiteralPath release -File | ForEach-Object FullName)
-          gh release create $env:GITHUB_REF_NAME @assets --verify-tag --prerelease --title "Less $env:GITHUB_REF_NAME" --notes-file "docs/releases/$env:GITHUB_REF_NAME.md"
+          $notes = Get-Content -Raw "docs/releases/$env:GITHUB_REF_NAME.md"
+          $links = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/"
+          $notes.Replace('](../', "]($links") | Set-Content release-notes.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME @assets --verify-tag --prerelease --title "Less $env:GITHUB_REF_NAME" --notes-file release-notes.md

@@ -150,10 +150,10 @@ def main():
         run("cmake", "--install", build, "--prefix", install, "--config", "Release")
         archive = staging / f"less-sdk-{version}-windows-x64.zip"
         write_zip(install, archive)
-        sdk = staging / "unpacked SDK"
+        sdk = staging / "unpacked SDK Кириллица"
         with zipfile.ZipFile(archive) as package:
             package.extractall(sdk)
-        smoke(sdk, staging / "project Юникод & spaces", version)
+        smoke(sdk, staging / "project Юникод 🚀 & spaces", version)
 
         with zipfile.ZipFile(args.vsix) as package:
             manifest = json.loads(package.read("extension/package.json"))
