@@ -1,37 +1,37 @@
 # Less compiler
 
-Less — компилируемый язык для Windows x64. Компилятор принимает `.les`, `.lss` и `.less` и создаёт нативные `.exe` и `.obj`. [Быстрый старт для 0.1.0-alpha.3](docs/releases/v0.1.0-alpha.3.md) описывает SDK и совместимое расширение VS Code 0.4.0.
+Less is a compiled programming language for Windows x64. The compiler accepts `.les`, `.lss`, and `.less` files and produces native `.exe` and `.obj` files. See the [0.1.0-alpha.3 quick start](docs/releases/v0.1.0-alpha.3.md) for the SDK and the compatible VS Code extension, version 0.4.0.
 
-Публичная стандартная библиотека реализована на Less в `library/std`. Системные операции доступны собственной библиотеке через `extern "runtime.*"`. [Устройство и границы std](docs/standard-library.md).
+The standard library is written in Less in `library/std`. Alternative libraries can access platform operations through `extern "runtime.*"`. See the [standard library reference](docs/standard-library.md).
 
-**Это пока не полная реализация стандарта 1.7.** Работают основные конструкции, классы с перемещением и RAII, обобщённые типы, коллекции, модули и обработка ошибок. Task/async/await, defer, тестовые блоки и игровая библиотека реализованы; полный анализ времён жизни и точный ABI Less ещё требуют завершения. Полная таблица поддержки и отклонений находится в [docs/implementation-status.md](docs/implementation-status.md).
+**The compiler implements part of the Less 1.7 specification.** It supports the core language, move semantics and RAII for classes, generics, collections, modules, error handling, tasks, `async`/`await`, `defer`, built-in tests, and a game library. Full lifetime analysis and a fixed Less ABI are still in development. See the [implementation status](docs/implementation-status.md) for details.
 
-Для VS Code есть [расширение Less Programming Language](editors/vscode-less/README.md): подсказки, generics, стандартная библиотека, сигнатуры, навигация и проверки компилятором. Инструкции сборки VSIX находятся в документации расширения.
+The [Less Programming Language extension for VS Code](editors/vscode-less/README.md) provides completion, generic type information, standard library support, signature help, navigation, and compiler diagnostics. Its README explains how to build the VSIX.
 
-Сравнение с C++, проверяемая арифметика и диагностика аллокаций описаны в [документации по основе Less](docs/foundation.md).
+The [Less fundamentals guide](docs/foundation.md) covers comparisons with C++, checked arithmetic, and allocation diagnostics.
 
-[Игровая основа и API модулей](docs/game-development.md): окно Win32, ввод, фиксированный шаг, события, ECS, CFrame, контейнеры, HTTP, async и встроенные тесты. Пример: `examples/game.les`. [Критерии стабильной версии](docs/runtime-roadmap.md) отделяют рабочие возможности от незавершённых частей компилятора.
+The [game development guide](docs/game-development.md) covers Win32 windows, input, fixed time steps, events, ECS, CFrame, containers, HTTP, async, and built-in tests. See `examples/game.les` for a runnable game and the [runtime roadmap](docs/runtime-roadmap.md) for the remaining work toward a stable release.
 
-Готовый игровой пример: [IRON SECTOR](examples/doom/README.md), Doom-подобный шутер на Less с программным рендером, врагами, дверями и дробовиком. Запуск из PowerShell: `examples/doom/run.ps1`.
+[IRON SECTOR](examples/doom/README.md) is a Doom-style shooter written in Less with a software renderer, enemies, doors, and a shotgun. Run `examples/doom/run.ps1` from PowerShell.
 
-## Запустить уже собранный компилятор
+## Run a prebuilt compiler
 
-Из папки проекта в PowerShell:
+From the repository root in PowerShell, run the following commands.
 
 ```powershell
 .\build\lessc.exe examples\unicode.les -I library -o build\unicode.exe
 .\build\unicode.exe
 ```
 
-Ожидаемый вывод:
+Expected output from the Unicode example follows. The greeting and the extracted word are Cyrillic test data.
 
 ```text
 Привет, мир! 🚀
-Байт: 26, кодовых точек: 14
+Bytes: 26, code points: 14
 мир
 ```
 
-После этого программа попросит ввести имя. [Unicode и консоль](docs/unicode.md) описывает UTF-8 API, обработку повреждённого текста и Windows-ввод/вывод. [Указатели](docs/pointers.md) объясняет T*, ссылки, срезы и unsafe.
+The program then prompts for a name. The [Unicode and console guide](docs/unicode.md) covers UTF-8, invalid text, and Windows I/O. The [pointer guide](docs/pointers.md) explains `T*`, references, slices, and `unsafe`.
 
 ```powershell
 .\build\lessc.exe examples\core.les -o build\core.exe
@@ -39,87 +39,89 @@ Less — компилируемый язык для Windows x64. Компиля�
 $LASTEXITCODE
 ```
 
-`core.exe` возвращает код `60`. Пример объединяет рекурсию, обобщённую структуру, массив, срез, кортеж, nullable, лямбду и циклы.
+`core.exe` exits with code `60`. The example combines recursion, a generic struct, an array, a slice, a tuple, nullable values, a lambda, and loops.
 
-[Возврат `this`](docs/this-return.md) позволяет объединять вызовы методов в цепочку без копирования объекта и без явного `return this;`. Пример: `examples/this_return.les`.
+[Returning `this`](docs/this-return.md) lets you chain method calls without copying the object or writing `return this;`. See `examples/this_return.les`.
 
-[Перегрузки и тернарное выражение](docs/overloads-and-conditionals.md): функции и методы с одинаковым именем, диагностика неоднозначности, `условие ? да : нет`. Пример: `examples/overloads.les`.
+[Overloads and conditional expressions](docs/overloads-and-conditionals.md) covers functions and methods with the same name, ambiguity diagnostics, and `condition ? yes : no`. See `examples/overloads.les`.
 
-[Динамический массив `Array<T>`](docs/array.md) из `std.array` — библиотечная обёртка над `T[]` с индексацией, обходом, вместимостью, вставкой и удалением. Пример: `examples/array.les`.
+[Dynamic arrays](docs/array.md) covers `Array<T>` from `std.array`, a library wrapper around `T[]` with indexing, iteration, capacity management, insertion, and removal. See `examples/array.les`.
 
-[Работа с текстом](docs/text.md): поиск, split, trim, replace, parseInt/parseFloat/parseDouble/parseBool, методы `string` и Unicode-операции. Пример: `examples/text.les`.
+[Text processing](docs/text.md) covers searching, splitting, trimming, replacing, parsing primitive values, string methods, and Unicode operations. See `examples/text.les`.
 
-[Generic-расширения](docs/extensions.md): параметры получателя и метода, специализации, `const`, ссылки на `this` и правила импорта. Пример: `examples/generic_extensions.les`.
+[Generic extensions](docs/extensions.md) covers receiver and method type parameters, specializations, `const`, references to `this`, and import rules. See `examples/generic_extensions.les`.
 
-[Низкоуровневая память](docs/pointers.md): сырые адреса, `null`, арифметика, байты, выделение через C ABI и ограничения реализации. Проверяемый пример: `examples/pointers_low_level.les`.
+[Low-level memory](docs/pointers.md) covers raw addresses, `null`, pointer arithmetic, bytes, allocation via the C ABI, and implementation limits. See `examples/pointers_low_level.les`.
 
-[`std.memory`](docs/memory.md): выровненное выделение, создание и уничтожение объектов с конструкторами и деструкторами. Пример: `examples/memory.les`.
+[`std.memory`](docs/memory.md) covers aligned allocation and explicit construction and destruction. See `examples/memory.les`.
 
-[Алиасы типов](docs/type-aliases.md): `export type Vec2f = Vector2<float>;`, импорт, специализация generic-типов и навигация в редакторе.
+[Type aliases](docs/type-aliases.md) covers `export type Vec2f = Vector2<float>;`, imports, generic specializations, and editor navigation.
 
-## Собрать из исходников
+See [array initializer lists](docs/array-initializers.md) for fixed and dynamic arrays.
 
-Нужны CMake 3.20+, Ninja и GCC с поддержкой C++20 для Windows x64. Добавьте каталог `bin` своего MinGW-w64 в `PATH`, чтобы команды `g++`, `cmake` и `ninja` были доступны в PowerShell.
+## Build from source
+
+You need CMake 3.20+, Ninja, and a Windows x64 GCC toolchain with C++20 support. Add the MinGW-w64 `bin` directory to `PATH` and make sure `g++`, `cmake`, and `ninja` are available in PowerShell.
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Рядом с `lessc.exe` должна оставаться вся папка `include`: CMake копирует runtime-заголовки автоматически. Для сборки Less-программ также нужен GCC. Исходники std находятся в `library` и подключаются через `-I library`; установленный SDK автоматически ищет библиотеку рядом с компилятором. Сборка установочного комплекта: `cmake --install build --prefix build/sdk`.
+Keep the full `include` directory beside `lessc.exe`. CMake copies the runtime headers there automatically. Compiling Less programs also requires GCC. The standard library sources are in `library` and can be found with `-I library`. An installed SDK finds the library next to the compiler. To stage an SDK, run `cmake --install build --prefix build/sdk`.
 
-## Команды
+## Commands
 
-[Семантический анализ и JSON API](docs/semantic-analysis.md): собственные проверки имён и типов, данные для VS Code и анализ несохранённого текста без запуска backend.
+The [semantic analysis and JSON API guide](docs/semantic-analysis.md) covers name resolution, type checks, VS Code integration, and analysis of unsaved files without running the native backend.
 
 ```powershell
-# Проверить исходник, включая проверку типов backend-компилятором:
+# Check the source, including type checks by the native backend
 .\build\lessc.exe examples\core.les --check
 
-# Получить объектный файл:
+# Emit an object file
 .\build\lessc.exe examples\core.les -c -o build\core.obj
 
-# Посмотреть промежуточный C++:
+# Emit the generated C++
 .\build\lessc.exe examples\core.les --emit-cpp build\core.cpp
 
-# Сохранить промежуточный код при сборке:
+# Keep the generated C++ after a build
 .\build\lessc.exe examples\core.les -o build\core.exe --keep-cpp
 
-# Посмотреть токены:
+# Print tokens
 .\build\lessc.exe examples\core.les --tokens
 
-# Дополнительные каталоги модулей / нативные библиотеки:
+# Add an import directory and link a native object
 .\build\lessc.exe main.les -I modules --link external.obj -o build\app.exe
 
 .\build\lessc.exe --help
 ```
 
-По умолчанию компилятор использует `-O2`. Флаг `-Os` оптимизирует размер, а `--lto` включает оптимизацию при линковке через GCC. Эти флаги можно сочетать. Для отладочной информации используй `-g`.
+The compiler defaults to `-O2`. Use `-Os` to optimize for size, `--lto` to enable GCC link-time optimization, and `-g` to emit debug information. You can combine these flags.
 
-[Режимы нативной сборки](docs/native-build.md) описывают повторную сборку с `--incremental` и экспериментальный backend `--llvm`.
+The [native build guide](docs/native-build.md) covers incremental builds with `--incremental` and the experimental `--llvm` backend.
 
-`--backend` выбирает совместимый с GCC C++20-компилятор. MSVC `cl.exe` не поддерживает используемые аргументы. LLVM API и собственный генератор инструкций пока не подключены.
+`--backend` selects a GCC-compatible C++20 compiler. The arguments used by Less are incompatible with MSVC `cl.exe`. The compiler does not use the LLVM C++ API or emit machine instructions directly.
 
-## Как устроен проект
+## Project structure
 
 ```text
-исходник → UTF-8 / лексер → токены → парсер → AST
-         → анализ и понижение конструкций → промежуточный C++20
-         → GCC → машинный код / линковка → .exe или .obj
+source → UTF-8 validation and lexing → tokens → parser → AST
+       → semantic analysis and lowering → generated C++20
+       → GCC → machine code and linking → .exe or .obj
 ```
 
-- `src/lexer.cpp` — UTF-8, комментарии, литералы, операторы и позиции ошибок.
-- `src/parser.cpp` — синтаксический анализ, типы и приоритеты выражений.
-- `src/compiler.hpp` — AST и общие структуры.
-- `src/semantic.cpp` — разрешение имён и проверка типов; `src/analysis_json.cpp` — JSON API редактора.
-- `src/emitter.cpp` — анализ владения, генерация типов и управляющего кода.
-- `src/main.cpp` — CLI, загрузка модулей и запуск backend без командной оболочки.
-- `include/less_runtime.hpp` — владельцы, контейнеры, nullable, арифметика и результаты ошибок.
-- `spec/less_language_standard.md` — спецификация языка версии 1.7.
+- `src/lexer.cpp` handles UTF-8, comments, literals, operators, and source locations.
+- `src/parser.cpp` parses the grammar, types, and expression precedence.
+- `src/compiler.hpp` declares the AST and shared compiler types.
+- `src/semantic.cpp` resolves names and checks types. `src/analysis_json.cpp` exposes editor data as JSON.
+- `src/emitter.cpp` checks ownership and generates types and control flow.
+- `src/main.cpp` implements the CLI, loads modules, and invokes the backend directly.
+- `include/less_runtime.hpp` provides owners, containers, nullable values, arithmetic, and error results.
+- `spec/less_language_standard.md` contains version 1.7 of the language specification.
 
-Функции и переменные модулей помещаются в отдельные пространства имён. Импорты загружаются от зависимостей к корневому файлу; циклы отклоняются. Неподдерживаемые возможности не следует считать реализованными только потому, что парсер узнаёт их синтаксис.
+Module functions and variables live in separate namespaces. The loader processes dependencies before the root module and rejects import cycles. Consult the implementation status before relying on syntax that the parser recognizes.
 
-## Проверки
+## Tests
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -127,10 +129,10 @@ cmake --build build
 ctest --test-dir build --output-on-failure -j 1
 ```
 
-Тесты собирают и запускают настоящие исполняемые файлы, проверяют коды завершения и ошибки компиляции. Используются в том числе пути с пробелами. Python нужен только для тестов.
+The tests build and run native executables, check exit codes and compiler diagnostics, and cover paths with spaces. Python is required for the tests.
 
-Для CTest можно включить `BUILD_TESTING=ON` и при необходимости указать настоящий путь к `Python3_EXECUTABLE` при конфигурации CMake.
+To run CTest, configure with `BUILD_TESTING=ON`. If CMake cannot locate Python, provide the interpreter path as `Python3_EXECUTABLE`.
 
-## Участие и лицензия
+## Contributing and license
 
-Порядок проверки изменений описан в [CONTRIBUTING.md](CONTRIBUTING.md). Компилятор, runtime, модули Less и расширение распространяются под [лицензией MIT](LICENSE). Формулы Euler в CFrame имеют отдельное уведомление в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Лицензии сторонних компонентов расширения перечислены в [THIRD_PARTY_NOTICES.txt](editors/vscode-less/THIRD_PARTY_NOTICES.txt).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the change and test workflow. The compiler, runtime, Less modules, and VS Code extension use the [MIT license](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the CFrame Euler formulas and [the extension notices](editors/vscode-less/THIRD_PARTY_NOTICES.txt) for bundled third-party components.

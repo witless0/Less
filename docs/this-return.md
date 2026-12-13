@@ -1,6 +1,6 @@
-# Возврат `this`
+# Returning `this`
 
-Тип возврата `this` у метода означает заимствованную ссылку на тот же экземпляр, для которого вызван метод. Объект не копируется и владение не перемещается. Поддерживаются методы классов и структур, в том числе generic-типы.
+A `this` return type borrows and returns the method's original receiver. The object stays with its owner. This applies to class and struct methods, including generic types.
 
 ```less
 class Counter {
@@ -25,18 +25,18 @@ int main() {
 }
 ```
 
-В конце тела компилятор автоматически возвращает текущий экземпляр. `return;` делает то же самое при досрочном выходе. Можно написать `return this;` явно. Возвращать другое выражение из такого метода запрещено.
+The compiler returns the receiver at the end of the method. Use `return;` or `return this;` for an early return. Other return expressions are invalid in this form.
 
-## Ссылки и const
+## References and `const`
 
 ```less
 var same = counter.add(1);
-same.add(4); # меняет counter
+same.add(4); # Updates counter.
 ```
 
-`same` — ссылка, а не новый владелец. Она должна жить не дольше исходного объекта. Компилятор запрещает перемещение или замену владельца, пока отслеживаемая ссылка остаётся в области видимости. Сохранение ссылки на временный объект и возврат ссылки на локальный объект также отклоняются. Это дополняет существующий частичный анализ времени жизни, но не делает его полным.
+`same` borrows the original object and must remain within its lifetime. The compiler rejects moving or replacing the owner while a tracked borrow is in scope. It also rejects saving a reference to a temporary or returning a reference to a local object. Lifetime analysis remains partial.
 
-Метод с `const` возвращает неизменяемую ссылку:
+A `const` method returns a read-only reference.
 
 ```less
 class Item {
@@ -45,11 +45,11 @@ class Item {
 };
 ```
 
-Через результат `identity()` нельзя менять поля или вызывать изменяющие методы.
+`identity()` can read fields but cannot modify them or call mutable methods.
 
-## `this` как имя текущего типа
+## `this` as the current type
 
-В полях, параметрах и локальных объявлениях `this` обозначает текущий класс или структуру с его generic-параметрами. `this*` — сырой указатель на объект; `&this` — изменяемая ссылка; `const &this` — неизменяемая ссылка. Внутри `Node<T>` это соответственно `Node<T>*`, `&Node<T>` и `const &Node<T>`.
+In fields, parameters, and local declarations, `this` names the current class or struct with its generic arguments. `this*` is a raw pointer, `&this` is a mutable reference, and `const &this` is a read-only reference. In `Node<T>` these mean `Node<T>*`, `&Node<T>`, and `const &Node<T>`.
 
 ```less
 class Node<T> {
@@ -64,13 +64,13 @@ class Node<T> {
 };
 ```
 
-`this*`, `&this`, `const &this` и `this?` в типе результата работают как обычные типы: результат нужно вернуть явно. Например, `&this self()` может вернуть другую ссылку подходящего типа. Особое автоматическое возвращение того же экземпляра относится к самостоятельному `this method()`.
+Return types `this*`, `&this`, `const &this`, and `this?` require an explicit return. For example, `&this self()` can return another reference of the appropriate type. The special implicit return applies to a bare `this method()`.
 
-За пределами класса/структуры тип `this` запрещён. Вложенный тип получает собственный `this`. Для указателя взятие адреса и разыменование требуют `unsafe`; ссылка остаётся обычным заимствованием. Ссылочное поле нужно сразу инициализировать, например `&this self = this;`. Анализ времени жизни ссылочных полей пока частичный.
+The type `this` is scoped to its class or struct. Nested types have their own `this`. Taking a raw address and dereferencing a pointer require `unsafe`. Ordinary borrowing remains available. Initialize a reference field immediately, for example `&this self = this;`. Analysis of reference field lifetimes is partial.
 
-## Вложенные узлы
+## Nested nodes
 
-Вложенные class/struct имеют отдельную область имён, поддерживают ссылки на себя и generic-параметры. Например, приватный узел списка может использовать `T` внешнего класса без собственного шаблона:
+Nested classes and structs have their own scope and can refer to themselves and to surrounding generic parameters. A private list node can reuse `T` from the outer class.
 
 ```less
 export class List<T> {
@@ -81,20 +81,20 @@ export class List<T> {
 };
 ```
 
-Можно также объявить самостоятельный `ListNode<U>` и использовать `ListNode<T>`. Повторное имя в `ListNode<T>` допускается: внутренний `T` затеняет внешний. Внешний `T` не нужно повторять, если отдельный generic для узла не требуется. Создание самого списка записывается как `List<int> list;`.
+You may instead declare `ListNode<U>` with its own parameter and instantiate it as `ListNode<T>`. If you reuse `T` as the node's parameter name, the inner `T` shadows the outer one. Omit the inner parameter list to reuse the outer parameter directly. Declare the list as `List<int> list;`.
 
-## Наследование и ошибки
+## Inheritance and errors
 
-Тип ссылки определяется классом, в котором объявлен метод. Если `Base` объявляет метод с возвратом `this`, унаследованный вызов на `Derived` возвращает ссылку типа `Base`. Экземпляр при этом остаётся тем же. Переопределение с `this` в `Derived` возвращает `Derived`; для virtual-методов поддерживается такой ковариантный возврат. Вызов через ссылку на базовый класс сохраняет статический тип результата `Base`.
+The declaring class determines the static reference type. If `Base` declares a `this` method inherited by `Derived`, calling it on a derived object returns a `Base` reference to that same object. An override in `Derived` can return a covariant `Derived` reference. Calling through a base reference still has static result type `Base`.
 
-`this` можно использовать в объявлениях методов интерфейса и в методах с `throws`. При успешном завершении возвращается текущий экземпляр, при ошибке действует обычный механизм Less. Для throwing-метода получатель пока должен быть именованным объектом: сначала сохраните временный объект в локальную переменную. Для обычного метода непосредственная цепочка `(new Item()).identity()` допустима, пока ссылка не сохраняется.
+Interface methods and methods with `throws` can return `this`. Success returns the receiver. Errors follow the usual Less rules. A throwing method currently requires a named receiver. A call such as `(new Item()).identity()` is valid for a nonthrowing method as long as the borrow is used only within the expression.
 
-Вызовы `?.` методов с возвратом `this` пока отклоняются: сначала проверьте объект на `null`, затем вызывайте метод через `.`.
+To call a `this`-returning method on a nullable receiver, check for `null` and then call it through `.`. The `?.` form is currently unsupported.
 
-Пример с выводом: [examples/this_return.les](../examples/this_return.les).
-# Владеющий результат `new this`
+Example: [examples/this_return.les](../examples/this_return.les).
+## Owned results with `new this`
 
-Пиши `new this` перед именем метода или оператора, чтобы вернуть объект того же класса с передачей владения. В generic-классе сохраняются аргументы текущей специализации. Результат можно создать на месте, вернуть из другого вызова или переместить из существующей владеющей переменной.
+Use `new this` as a method or operator return type to transfer ownership of an object of the declaring class. Generic arguments retain their specialization. Construct the result, return it from another call, or move it out of an existing owner.
 
 ```less
 class Counter {
@@ -113,5 +113,5 @@ class Counter {
 };
 ```
 
-В отличие от fluent-возврата `this`, здесь требуется явный возврат значения по обычным правилам. Сам получатель и заимствованный параметр нельзя вернуть как владельца. Унаследованный метод возвращает класс, в котором он объявлен. Тип действует в методах и операторах классов, включая статические фабрики обычных классов. Сравнения и присваивания сохраняют свои правила результата.
+`new this` requires an explicit return of an owned object. The receiver and borrowed parameters cannot be returned as owners. An inherited method retains the declaring class as its return type. This also works in static factories of ordinary classes. Comparisons and assignments keep their usual result rules.
 

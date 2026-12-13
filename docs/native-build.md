@@ -1,27 +1,27 @@
-# Нативная сборка
+# Native builds
 
-Обычная сборка Less генерирует C++20 и вызывает GCC. Оптимизация по умолчанию — `-O2`. Для оптимизации размера используй `-Os`, а для оптимизации при линковке — `--lto`. На Windows и Linux режим `-Os` также размещает функции и данные в отдельных секциях и позволяет линкеру удалить неиспользуемые секции.
+The default build generates C++20 and invokes GCC with `-O2`. Use `-Os` to optimize for size and `--lto` for link-time optimization. On Windows and Linux, `-Os` also places functions and data in separate sections so the linker can discard unused sections.
 
 ```powershell
 build/lessc.exe examples/hello.les -Os --lto -o build/hello.exe
 ```
 
-## Повторная сборка
+## Incremental builds
 
 ```powershell
 build/lessc.exe examples/hello.les --incremental --emit-build-info build/hello-build.json -o build/hello.exe
 build/lessc.exe run examples/hello.les --emit-deps build/hello-deps.json -o build/hello.exe
 ```
 
-Для каждого выходного пути компилятор хранит до четырёх вариантов объектного файла в каталоге вроде `build/hello.exe.less-cache`. Это позволяет повторно использовать объект после переключения между `-O0` и `-O2` или возврата к предыдущей версии исходников. При заполнении кэша удаляется вариант, использованный раньше остальных. Компилятор при каждой сборке разрешает импорты, проверяет Less и препроцессирует сгенерированный C++. Ключ учитывает полный препроцессированный текст, флаги и сведения о драйвере GCC. Линкер читает переданные библиотеки при каждой сборке программы. После обновления компонентов toolchain без обновления драйвера директорию кэша можно удалить.
+The compiler caches up to four object-file variants for each output path, in a directory such as `build/hello.exe.less-cache`. This lets you reuse an object when switching optimization levels or restoring earlier source. When the cache fills, it evicts the least recently used variant. Imports, Less checks, and C++ preprocessing still run. The key incorporates the full preprocessed source, flags, and GCC driver information. The linker rereads the supplied libraries on each build. Delete the cache directory after changing toolchains.
 
-`--emit-build-info` записывает JSON после успешной нативной сборки с `--incremental`. Поле `cache` сообщает `hit` или `miss`. Времена препроцессинга, поиска в кэше, компиляции и линковки или публикации объекта указаны в миллисекундах. При попадании в кэш `compileMs` равен нулю.
+`--emit-build-info` writes JSON after a successful native build with `--incremental`. The `cache` field reports `hit` or `miss`. Preprocessing, cache lookup, compilation, and linking or object publication times are in milliseconds. On a cache hit, `compileMs` is zero.
 
-`run` запускает собранный файл и возвращает его код выхода. Передавай аргументы программы после `--`. `--emit-deps` записывает имена модулей, абсолютные пути и прямые рёбра импортов в JSON.
+`run` starts the compiled program and returns its exit code. Put program arguments after `--`. `--emit-deps` writes module names, absolute paths, and direct import edges as JSON.
 
-## Проект и архив
+## Projects and archives
 
-`tools/less.py` читает `less.toml` через Python 3.11 или новее. Пути отсчитываются от каталога манифеста.
+`tools/less.py` reads `less.toml` and requires Python 3.11 or later. Paths are relative to the manifest directory.
 
 ```toml
 [project]
@@ -43,37 +43,37 @@ py -3 tools/less.py test
 py -3 tools/less.py package
 ```
 
-`build` записывает граф импортов рядом с исполняемым файлом. `test` собирает отдельный файл с тестами. `package` добавляет в ZIP программу и перечисленные ресурсы. Для другого компилятора можно указать `--compiler` или `build.compiler`. Манифест пока описывает локальный проект и не скачивает зависимости.
+`build` writes the import graph alongside the executable. `test` builds a separate test executable. `package` bundles the program and listed assets into a ZIP. Set `--compiler` or `build.compiler` to select another compiler. The project manifest references local dependencies.
 
 ```toml
 [dependencies]
 physics = "vendor/physics"
 ```
 
-`py -3 tools/less.py lock` фиксирует имена и SHA-256 содержимого файлов Less в локальных зависимостях. Сборка проверяет `less.lock` и добавляет каталоги зависимостей в пути импорта. После намеренного обновления исходников зависимостей снова выполни `lock`.
+`py -3 tools/less.py lock` records the names and SHA-256 hashes of Less sources in local dependencies. A build verifies `less.lock` and adds dependency directories to the import path. Rerun `lock` after deliberately updating a dependency.
 
-## Экспериментальный LLVM backend
+## Experimental LLVM backend
 
 ```powershell
 build/lessc.exe numbers.les --emit-llvm build/numbers.ll
 build/lessc.exe numbers.les --llvm -O2 -o build/numbers.exe
 ```
 
-`--emit-llvm` генерирует текст из типизированного графа управления без запуска внешней программы. Для нативной сборки через `--llvm` нужен Clang в PATH или путь к нему через `--backend`. Проверены локальные переменные, обычные функции с аргументами, `int` / `i32`, `bool`, сложение, вычитание, умножение, сравнения, ветвления и циклы. Присваивания поддерживаются как отдельные выражения-инструкции. Переполнение при сложении, вычитании и умножении работает по модулю 2³² в обоих backend.
+`--emit-llvm` writes textual LLVM IR from the typed control-flow graph without launching an external tool. Native builds with `--llvm` require Clang on `PATH` or a path passed through `--backend`. The backend supports local variables, ordinary functions with parameters, `int` / `i32`, `bool`, addition, subtraction, multiplication, comparisons, branches, and loops. Assignments are supported as standalone statements. Addition, subtraction, and multiplication wrap modulo 2³².
 
-Для `int` и `i32` LLVM также поддерживает деление и остаток. Нулевой делитель аварийно останавливает программу. Деление минимального знакового значения на `-1` сохраняет минимальное значение, а остаток равен нулю.
+The LLVM backend also supports integer division and remainder. A zero divisor terminates the program. Dividing the minimum signed value by `-1` returns that same value and a remainder of zero.
 
-Для `int` и `i32` работают `~`, `<<`, `>>` и целочисленная степень `^`. Правый сдвиг знаковый. Допустимое число битов сдвига лежит в диапазоне 0–31. Степень требует неотрицательного показателя, результат переполняется по модулю 2³². Литерал с ведущими нулями, например `008`, читается как десятичный.
+For `int` and `i32`, the backend supports `~`, `<<`, `>>`, and integer exponentiation with `^`. Right shift is arithmetic, and the shift count must be between 0 and 31. Exponents must be nonnegative, and results wrap modulo 2³². Leading zeros, as in `008`, do not make an integer literal octal.
 
-`--check` и анализ в VS Code предупреждают о заведомо недопустимом сдвиге `int` или `i32`, а также о целочисленном литерале, который не помещается при неявном преобразовании к знаковому 32-битному типу.
+`--check` and VS Code analysis diagnose statically invalid `int` or `i32` shift counts and integer literals that are too large for an implicit conversion to a signed 32-bit type.
 
-Для скалярных значений также работают вложенные `?:` и короткое замыкание `&&` и `||`. IR сохраняет входящие блоки для каждого объединяемого значения, а LLVM вычисляет только выбранную ветку.
+Scalar expressions support nested `?:` and short-circuit `&&` and `||`. The IR records predecessor blocks for merged values, and LLVM evaluates only the selected branch.
 
-Скалярные функции можно разнести по нескольким модулям `.les` и `.lss`. Работают обычные, выборочные и квалифицированные импорты и псевдонимы скалярных типов. Загруженные модули образуют один LLVM-файл. Строки, классы и статическое хранилище пока поддерживает GCC.
+Scalar functions can span multiple `.les` and `.lss` modules. The backend supports ordinary, selective, and qualified imports and aliases for scalar declarations. It emits one LLVM file for the loaded modules. Strings, classes, and static storage still require GCC.
 
-## Подключение библиотеки C
+## Linking C libraries
 
-Less также может определять функции с C-связыванием. Реализация и сигнатуры потребителя могут лежать в разных единицах сборки.
+Less can define functions with C linkage. Definitions and consumer declarations may live in different compilation units.
 
 ```less
 extern "C" {
@@ -86,9 +86,9 @@ build/lessc.exe unit.lss -c --incremental -o build/unit.obj
 build/lessc.exe main.lss --llvm --link build/unit.obj -o build/main.exe
 ```
 
-Потребитель объявляет `int addOne(int value);` внутри `extern "C"`. LLVM принимает параметры `i32` и `bool` и результаты `i32`, `bool` или `void`. На Windows x64 Less `bool` соответствует C `_Bool` с расширением нулём при вызове. GCC также принимает другие C-совместимые скаляры и сырые указатели. Компилятор проверяет сигнатуры определений.
+The consumer declares `int addOne(int value);` in `extern "C"`. The LLVM backend supports `i32` and `bool` parameters and `i32`, `bool`, or `void` return types. On Windows x64, Less `bool` corresponds to C `_Bool` with zero extension at the call boundary. The GCC backend also accepts other C-compatible scalar types and raw pointers. The compiler checks signatures against definitions.
 
-Для отдельного имени в Less укажи C-символ через `as`.
+To use a different Less name, give the C symbol after `as`.
 
 ```less
 extern "C" {
@@ -100,7 +100,7 @@ int main() {
 }
 ```
 
-В TOML можно перечислить такие файлы в `build.units`. Каждый получает отдельный объект и кэш. Лаунчер связывает объекты с основной программой при сборке, тестировании и упаковке. Системные библиотеки для внешних объектов указываются отдельно.
+List separate Less units in `build.units` in the TOML file. Each unit gets its own object and cache. The tool links those objects into builds, test executables, and packages. List any required system libraries separately.
 
 ```toml
 [build]
@@ -113,4 +113,4 @@ gcc -std=c11 -c native.c -o build/native.o
 build/lessc.exe run main.lss --link build/native.o -o build/main.exe
 ```
 
-В программе используй `import native;`. Генератор добавляет `__` к имени в Less и сохраняет исходный C-символ через `as`. Флаг `--bare-names` сохраняет прежний формат выдачи. Экспортированную функцию можно вызвать по имени модуля или через обычный импорт. Генератор использует Clang для Windows x64 и поддерживает фиксированные скалярные типы, один уровень указателя и цепочки `typedef`. Вызовы с указателями требуют `unsafe`.
+In Less, load the bindings with `import native;`. The generator prefixes the Less name with `__` and uses `as` to keep the original C symbol. `--bare-names` retains the old output format. Call exported functions through the module name or an ordinary import. The generator uses Clang for Windows x64 and supports fixed-width scalar types, one level of pointers, and `typedef` chains. Pointer calls require `unsafe`.

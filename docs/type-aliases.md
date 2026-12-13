@@ -1,4 +1,4 @@
-# Алиасы типов
+# Type aliases
 
 ```less
 import std.vector;
@@ -7,7 +7,7 @@ export type Vec2f = Vector2<float>;
 export type Vec3f = Vector3<float>;
 ```
 
-Алиас даёт существующему типу другое имя. Он не создаёт новый тип, не добавляет объект-обёртку и не изменяет представление данных.
+An alias gives an existing type another name and preserves its identity and data representation.
 
 ```less
 Vec2f position(3.0f, 4.0f);
@@ -16,17 +16,17 @@ Vector2<float> sameType = position;
 Vec2f makePosition() { return Vec2f(3.0f, 4.0f); }
 ```
 
-Алиасы работают в объявлениях переменных, полях, параметрах, возвращаемых типах, generic-аргументах и конструировании. Можно написать `Vec2f*`, `const &Vec2f`, `Vec2f?` и массивы элементов этого типа. Правила владения следуют исходному типу: алиас класса не отменяет владение, алиас структуры не превращает её в класс.
+Use aliases in variables, fields, parameters, return types, generic arguments, and construction expressions. Pointer, reference, nullable, and array forms work, such as `Vec2f*`, `const &Vec2f`, and `Vec2f?`. Ownership follows the underlying type.
 
-`export` позволяет импортировать имя из другого модуля, в том числе выборочно:
+Declare the alias with `export` to import it from another module, including through a selective import.
 
 ```less
 import { Vec2f } from math.types;
 ```
 
-Модуль `math.types` сам должен импортировать типы, на которые ссылается. Потребителю достаточно импорта алиаса: отдельно импортировать `Vector2` не нужно.
+The `math.types` module imports the types it references. Consumers of `Vec2f` only need to import the alias.
 
-Допустимы цепочки и определения ниже места использования. Циклические алиасы, неизвестные типы, повторные объявления и конфликтующие имена диагностируются компилятором. Перегрузки по алиасу и исходному типу имеют одинаковую сигнатуру и не считаются разными перегрузками.
+Aliases can refer to other aliases and declarations that appear later. The compiler rejects cycles, unknown types, duplicate declarations, and name conflicts. An overload using an alias has the same signature as one written with the underlying type.
 
 ```less
 type Index = usize;
@@ -34,6 +34,6 @@ type IntPointer = int*;
 type Numbers = int[];
 ```
 
-Сейчас объявления алиасов поддерживаются на уровне модуля, без собственных generic-параметров. `type Vec2f = Vector2<float>;` поддержан; шаблонный алиас `type Vec<T> = Vector2<T>;` пока не добавлен. Указатель на alias-pointer и pointer на alias-array требуют представления нескольких уровней указателя/сложного declarator и пока отклоняются.
+Aliases are declared at module scope. You can alias a concrete specialization, such as `type Vec2f = Vector2<float>;`. Generic aliases such as `type Vec<T> = Vector2<T>;` and pointers that would require more complex declarators remain unsupported.
 
-VS Code показывает алиасы в подсказках и Outline, подставляет специализацию для членов и ведёт F12 на объявление алиаса. Синтаксис также работает с `std.memory`, например `unsafe memory.create<Vec2f>(3.0f, 4.0f)`.
+VS Code shows aliases in completions and Outline, substitutes concrete types for members, and uses F12 to navigate to the alias declaration. Aliases also work with `std.memory`, for example `unsafe memory.create<Vec2f>(3.0f, 4.0f)`.

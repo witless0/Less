@@ -1,60 +1,60 @@
-# Критерии готовности
+# Release readiness roadmap
 
-## Реализовано и покрыто проверками
+## Implemented and tested
 
-- Корутины Task<T>, await, планировщик, отмена с уничтожением frame, typed throws через await/get.
-- Defer с LIFO и выходами через управляющие конструкции и Less errors.
-- Изолированный запуск test-блоков, проверки успеха/ошибок, исключение test из обычной сборки.
-- Нативное окно Windows, 2D-рисование, клавиатура/мышь, файловые потоки, HTTP и фоновый HTTP.
-- Математика, random, время, стандартные контейнеры, pool, ECS, range/sequence и color.
-- CFrame с преобразованиями, quaternion slerp и шестью порядками Euler.
-- Делегирование методов компонентам; обычные наследование и интерфейсы сохраняются.
-- Типизированное IR и дополнительные проверки потока перемещений и происхождения ссылок.
-- Экспериментальный LLVM backend для скалярных функций и кэширование нативного объектного файла GCC. [Запуск и ограничения](native-build.md).
-- Скалярное деление LLVM, JSON-граф импортов и команда `run`.
-- Перегрузки вызова, индексации, сдвигов и других операторов. Присваивание через изменяемую ссылку, возвращённую вызовом.
-- Выбор метода компонента для делегирования, очередь удаления ECS, область одной дочерней задачи и версионируемые сохранения.
-- Генерация и импорт объявлений C для ограниченного ABI Windows x64. [Смешанная сборка](native-build.md).
-- LLVM для скалярных `?:`, `&&` и `||`, generic-псевдонимы и раскрытие цепочек C `typedef`.
-- Локальный TOML-манифест и команды сборки, запуска, тестов и упаковки ресурсов.
-- ECS-обход по двум компонентам, совместное ожидание двух задач и чтение сохранения с версией для миграции данных.
-- Скалярные импорты LLVM, локальные зависимости с lock-файлом, миграция сохранений через callback и совместное ожидание двух `Task<void>`.
-- Определения с C ABI, совместная линковка объектов GCC и LLVM и независимый кэш объектных файлов из `build.units`.
-- Выбор более конкретных параметризованных перегрузок, индекс ECS с сохранением порядка, смешанные `Task.join` и асинхронный WAV через WinMM.
-- Типизированные цепочки `catch`, `throws` у операторов и явные переходы в IR для проверенных вызовов, `await` и `throw`.
-- Сокращённый синтаксис `async R`, групповое ожидание однотипных задач, гонка по уведомлению о завершении, таймаут с отменой и обработка готовых задач с ограничением на число шагов.
-- Гонка массива задач с индексом победителя, таймаут с запасным значением, фоновая запись файлов и асинхронные версионируемые сохранения.
-- Целочисленные сдвиги, инверсия и степень в LLVM, предупреждения `W_SHIFT_COUNT` и `W_INTEGER_NARROWING`, проверка C ABI для `bool` на Windows x64.
-- Кэш четырёх вариантов нативного объекта на выходной файл и JSON с замерами стадий сборки.
-- Детерминированный план ECS по объявленным обращениям, управление массивом задач через `scopedAll` и статистика последних 120 кадров.
+- Coroutines, `Task<T>`, await, scheduling, cancellation with frame destruction, and typed errors at await or get.
+- LIFO cleanup with `defer` on control-flow exits and Less errors.
+- Isolated test blocks, success and failure reporting, and omission of test bodies from normal builds.
+- Native Windows windows, 2D drawing, keyboard and mouse input, streams, and synchronous and asynchronous HTTP.
+- Math, random, time, containers, object pools, ECS, ranges, sequences, and colors.
+- CFrame transforms, quaternion slerp, and six Euler rotation orders.
+- Component method forwarding alongside inheritance and interfaces.
+- Typed IR and additional checks for moves and reference origins.
+- Experimental scalar LLVM and GCC object-file caching. [Native build guide](native-build.md).
+- Scalar LLVM division, the JSON import graph, and the `run` command.
+- Call, index, shift, and other operator overloads, including assignment through a mutable reference returned by a call.
+- Selective component method forwarding, queued ECS deletion, a scoped child task, and versioned saves.
+- Generation and import of C declarations for a Windows x64 ABI subset. [Mixed builds](native-build.md).
+- Scalar LLVM support for `?:`, `&&`, and `||`, aliases of generic specializations, and resolution of C `typedef` chains.
+- Local TOML project manifests and commands to build, run, test, and package assets.
+- ECS joins over two stores, joining two tasks, and loading versioned saves for migration.
+- Scalar LLVM imports, locked local dependencies, callback-based save migration, and joins of two `Task<void>` values.
+- C ABI definitions, linking GCC and LLVM objects together, and per-unit caching for `build.units`.
+- More-specific generic overload selection, an ECS index that preserves ordering, mixed-result `Task.join`, and asynchronous WAV playback via WinMM.
+- Typed `catch` chains, `throws` operators, and explicit IR edges for throwing calls, `await`, and `throw`.
+- Short `async R` declarations, joins of homogeneous tasks, completion-driven races, canceling timeouts, and budgeted ready-task polling.
+- Racing task arrays with the winner's index, timeout fallback values, background writes, and asynchronous versioned saves.
+- Integer shifts, complements, and exponentiation in LLVM, `W_SHIFT_COUNT` and `W_INTEGER_NARROWING`, and Windows x64 C ABI checks for `bool`.
+- Four native object variants cached per output and JSON timings for build stages.
+- Deterministic ECS scheduling over declared accesses, `scopedAll`, and statistics over the last 120 frames.
 
-## Что ещё нужно закрыть в пунктах 6–12
+## Open milestones
 
-| Пункт | Открытый критерий |
+| Area | Remaining work |
 | --- | --- |
-| 6. Backend | LLVM для агрегатов, владения и ошибок. Сопоставимые замеры оптимизаций на игровых проектах. |
-| 7. Сборка | Автоматическое разделение обычных Less-модулей, кэш семантики и generic-специализаций, управление внешними пакетами и toolchain. |
-| 8. Язык | Контракты generics, полные типы функций, вложенные паттерны и собственный comptime. |
-| 9. Композиция | Исполнение плана ECS и проверка корректности фактических доступов к компонентам перед параллельным запуском. |
-| 10. Async | Группы задач с типизированными ошибками, отмена уже запущенных операций ввода-вывода и проверяемая передача состояния между потоками. |
-| 11. Игровой стек | GPU, многоканальный звук, физика, инструменты ресурсов и отладка законченной игры. |
-| 12. Совместимость | ABI агрегатов, генерация C++-адаптеров и отладка через границу языков. |
+| 6. Backend | LLVM lowering for aggregates, ownership, and errors. Comparable optimization benchmarks on game projects |
+| 7. Build system | Automatic module separation, semantic and generic specialization caches, external package and toolchain management |
+| 8. Language | Generic contracts, full function types, nested patterns, and dedicated comptime support |
+| 9. Composition | Execute the ECS plan and validate actual component access before parallel execution |
+| 10. Async | Groups with typed errors, cancellation of in-progress I/O, and checked cross-thread state transfer |
+| 11. Game stack | GPU rendering, multichannel sound, physics, asset tools, and debugging distributable games |
+| 12. Compatibility | Aggregate ABIs, generated C++ adapters, and debugging across language boundaries |
 
-## Обязательное продолжение компилятора
+## Compiler work
 
-- Полная типизация всех зависимых generic-конструкций и операторов во frontend.
-- Перевод codegen на IR, точные исключительные рёбра, полный анализ lifetime/алиасов и агрегатов со ссылками.
-- Устранение неоднозначности имён типов разных модулей и завершение re-export.
-- Полные function/closure types, pointer declarators и оставшиеся паттерны/синтаксис.
-- Определённые правила числовых преобразований и ABI, собственные layouts enum/interfaces/errors.
-- Собственные comptime/reflection, управление allocator coroutine frame, безопасные async instance receivers.
-- Автоматическое тестирование установленного SDK и CI на GitHub, fuzzing parser/semantic/runtime и диагностики ошибок.
+- Complete frontend typing for dependent generics and operators.
+- Move code generation to typed IR, model exceptional edges precisely, and extend lifetime and alias analysis to aggregates containing references.
+- Resolve cross-module type-name ambiguity and complete re-exports.
+- Finish function and closure types, pointer declarators, and remaining patterns and syntax.
+- Specify numeric conversions and the ABI, including layouts for enums, interfaces, and errors.
+- Add dedicated comptime and reflection support, coroutine-frame allocator control, and safe async instance receivers.
+- Automate testing of the installed SDK, exercise GitHub CI, and fuzz parsing, semantic analysis, runtime, and diagnostics.
 
-## Игровой стек
+## Game stack
 
-- GPU, звук, assets, gamepad, физика, профилирование и отладка.
-- Стабильные API контейнеров и пользовательский hash/equality/comparator.
-- Политика детерминизма: фиксированный шаг, порядок систем, переносимый random и сохранение состояния.
-- Пакетный менеджер, описание проекта, инкрементальная сборка и сборка distributable игры.
+- GPU rendering, audio, assets, gamepads, physics, profiling, and debugging.
+- Stable container APIs and custom hashing, equality, and ordering.
+- Determinism policy for fixed time steps, system ordering, portable RNGs, and state preservation.
+- Package management, project manifests, incremental builds, and game distribution.
 
-Подробные текущие правила и ограничения: [игровая основа](game-development.md), [статус стандарта](implementation-status.md).
+See the [game development guide](game-development.md) and [implementation status](implementation-status.md) for current behavior and limits.

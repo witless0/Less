@@ -1,65 +1,65 @@
-# Статус реализации Less 1.7
+# Less 1.7 implementation status
 
-Это описание текущего компилятора, не новая редакция стандарта. Источник требований: `spec/less_language_standard.md`. Компилятор экспериментальный; прохождение тестов не означает полную совместимость или доказанную безопасность памяти.
+This page describes the experimental compiler against `spec/less_language_standard.md`. The tests verify selected behavior. Full conformance and comprehensive memory-safety guarantees remain future work.
 
-| Область стандарта | Реализовано | Ограничения |
+| Area | Implemented | Limits |
 | --- | --- | --- |
-| Исходники | UTF-8 с проверкой корректности, BOM, `.les` / `.less`, комментарии `#`, диагностики с позицией | Идентификаторы пока ASCII |
-| Литералы | Десятичные, hex, binary, разделители, float, char, byte string, интерполяция | Выражения с вложенными кавычками внутри интерполяции требуют доработки |
-| Операторы | Арифметика, сравнения, логика, побитовые операции, степени, диапазоны, присваивания; `as string` для примитивов; явные `Type operator as()` в class/struct | Для смешанных числовых типов используются преобразования C++; полные правила Less не определены. Синтаксис и ограничения преобразований: [conversions.md](conversions.md) |
-| Приоритеты | Правая ассоциативность `^`, `-2 ^ 2 == -4`, диапазоны ниже арифметики, `^^` как XOR | Отдельные неуказанные в стандарте операции backend могут принимать более широко |
-| Примитивы | Фиксированные целые типы, aliases, bool, float, double, usize/isize | Только Windows x64 проверен выполнением |
-| Вложенные типы и self | Вложенные class/struct, отдельные области имён, generic-параметры с затенением; `this` как текущий тип, `this*` и `&this` в полях, параметрах и явном возврате. [Примеры](this-return.md) | Полный lifetime-анализ ссылочных полей ещё не реализован; квалифицированное написание вложенных типов снаружи класса не поддерживается грамматикой |
-| Алиасы | `export type Vec2f = Vector2<float>;`, прозрачные имена, конструкторы, параметры/возврат, импорт и JSON-определения. [Правила](type-aliases.md) | Объявления на уровне модуля, без собственных generic-параметров; нескольких уровней pointer declarator ещё нет |
-| Ручная память | `std.memory`: aligned storage, placement construction, destruction, create/dispose, переполнение размеров, null, generic-узлы со строками и владеющими классами. [API](memory.md) | Unsafe-контракт: состояние каждого слота и всех алиасов не отслеживается; нельзя смешивать аллокаторы или повторно разрушать объект |
-| Кортежи | Unit, `(x,)`, несколько элементов, доступ `.0` | Представление через C++ tuple; точный ABI не задан |
-| Коллекции | Фиксированные и вложенные массивы, динамические векторы, maps, срезы; инициализация массивов списками `{...}`, включая пустые, частичные фиксированные и вложенные списки. [Правила и примеры](array-initializers.md) | Методы контейнеров минимальные; вывод типа списка через `var` не реализован |
-| Границы | Проверки индексов массива, строки, вектора и среза; проверка диапазона среза | Нарушение завершает процесс с диагностикой, не возвращает Less error |
-| Nullable | `T?`, `null`, `??`, `?.`, уточнение в простых проверках и `&&` / `||` | Не полный анализ потока данных; алиасы и мутации через вызовы не моделируются полностью |
-| Функции | Сигнатуры, вызовы, рекурсия, предварительные объявления, defaults, generic free functions; выбор перегрузок свободных функций и методов, диагностика конфликтов и неоднозначности. [Правила](overloads-and-conditionals.md) | Зависимые generic-вызовы, конструкторы, операторы и часть проверки типов остаются в C++ backend |
-| Тернарное выражение | `условие ? да : нет`, вложенность, ленивые ветки с throws, общий числовой тип, nullable и проверки перемещений | Сохранённая условная ссылка должна иметь одного отслеживаемого владельца |
-| Параметры строк | `string` — неизменяемое заимствование без копирования; `&string` — изменяемое заимствование; `new string` — отдельная копия. Правило действует также для методов, конструкторов и лямбд | Контейнеры строк не получают это правило автоматически; C FFI сохраняет объявленную сигнатуру |
-| Управление | `if/else`, `while`, C-style for (включая несколько ForInit), range/collection/indexed for, return/break/continue; throwing calls в условиях и шагах | Консервативный анализ перемещений в циклах |
-| Структуры | Поля, методы, конструкторы/деструкторы, копирование, generics, операторы | Копирование структуры с уникальными владельцами может быть отклонено backend |
-| Классы | Уникальный владелец, автоматическое перемещение при передаче владения, RAII, const-методы (`method(...) const`), запрет ряда use-after-move и partial move | Анализ консервативный, не полный CFG-анализ |
-| Наследование | Один базовый класс, virtual/override/final/abstract, `super(...)` первым действием конструктора | Используется C++ объектная модель |
-| Возврат `this` | Ссылка на текущий экземпляр, неявный возврат в конце тела, ранний `return;`, const, generics, virtual/override и throws. [Правила](this-return.md) | Унаследованный метод возвращает статический тип объявляющего класса; `?.` не поддерживается; throwing-вызов на временном объекте требует локальной переменной |
-| Доступ | public/private/protected, блоки доступа | Верхнеуровневые access modifiers не заменяют `export` |
-| Static class | Запрет создания объекта, generic / inheritance / lifecycle, проверки членов | Представляется структурой с удалённым конструктором |
-| Свойства | get/set, стрелочные accessors и блоки; составные присваивания с однократным вычислением получателя | Типы и эффекты сложных пользовательских операторов требуют дальнейшей проверки |
-| Extensions | Generic-получатели и независимые generic-параметры методов, специализации, перегрузки, const, явный возврат `&this`/`this*`, JSON-данные и подсказки VS Code. [Правила](extensions.md) | Только методы; private-поля не открываются; выборочные и транзитивные импорты не подключают блоки расширений |
-| Ссылки | `&T`, `const &T`, заимствование без перемещения, ряд проверок конфликтов | Нельзя считать проверку времени жизни полной или эквивалентной borrow checker |
-| Escape analysis | Запрет ряда возвратов ссылок и срезов на локальные объекты, межпроцедурные сводки происхождения возвращаемых views, запрет ряда escaping closures | Сводки консервативны; нет полного анализа ссылочных полей, глобальных объектов и мутаций через алиасы |
-| Лямбды | Capture по ссылке, `[this]`, `[&this]`, `[new value]`, типизированные параметры | Анализ escaping closures частичный; нет полноценной типизации function / closure types |
-| `new` параметр | Копирование строки и deep copy классов / поддерживаемых контейнеров | Пользовательские сложные агрегаты могут потребовать дальнейшей поддержки |
-| Layout | `packed`, `alignas`, `sizeof`, `offsetof` | Layout и ABI внешних объектов определяет backend |
-| Unsafe | Указатели в типах, адрес/разыменование в unsafe-блоке, pointer casts | Полная изоляция всех raw-pointer операций ещё не реализована |
-| Enums | Payload-варианты, создание, switch-expression/statement, guards, проверка покрытия вариантов | Вложенные паттерны и явные discriminants не поддержаны; используется C++ variant |
-| Ошибки | `exception`, `throws E` и `throws (E, F)`, `throw`, Result-return lowering, scope catch, try/catch, RAII при выходе | Точный регистровый ABI стандарта не реализован; ошибки сопоставляются по точному типу |
-| Async/await | `async R` возвращает `Task<R>`, работают await, start/get/cancel, кооперативный планировщик, таймеры, `joinAll`, `pollReady` и типизированное фоновое чтение | Async instance methods, borrowed payloads и allocator frames пока запрещены; планировщик не распараллеливает вычисления автоматически |
-| Comptime | Выполнение через `consteval` backend, compile-time функции/выражения | Нет собственного интерпретатора и reflection / first-class `type` |
-| FFI | `extern "C"`, импорт через `__name(...) as native_symbol`, подключение нативных объектов/библиотек | Только совместимые C ABI сигнатуры; произвольный C++ ABI не реализован |
-| Модули | Поиск по roots, import / selected import / alias / wildcard, export, обнаружение циклов. Обычный `import std.console;` предоставляет имя `console` и экспортированные имена; `as` меняет имя модуля. Через имя модуля доступны только exports | Нет отдельных кэшей компиляции; совпадения имён типов между модулями и transitive re-export требуют доработки |
-| Std | `std.text`: поиск KMP, split/trim/replace, nullable parseInt/parseFloat/parseDouble/parseBool и const-расширения string. [API текста](text.md). `std.unicode`: UTF-8, uString, поиск по кодовым точкам, Unicode trim и редактирование. `std.console`: Unicode-ввод/вывод Windows и UTF-8 в каналах. [Unicode API](unicode.md). `std.array`: библиотечный Array<T> поверх T[], управление вместимостью, индексация, обход и владение элементами. [API массива](array.md) | Нет графемной сегментации, нормализации и Unicode case folding; анализ времени жизни ссылок на элементы частичный; float/double парсятся на нативной границе; остальные модули библиотеки разрабатываются отдельно |
+| Source files | UTF-8 validation, BOM handling, `.les`, `.lss`, and `.less` files, `#` comments, and source locations in diagnostics | Identifiers currently use ASCII |
+| Literals | Decimal, hexadecimal, binary, separators, floating-point, character, byte string, and interpolated string literals | Nested quotation marks in interpolation need further work |
+| Operators | Arithmetic, comparisons, logical and bitwise operators, exponentiation, ranges, assignments, primitive `as string`, and custom `Type operator as()` | The C++ backend handles mixed numeric conversions. [Conversion rules](conversions.md) |
+| Precedence | Right-associative `^`, `-2 ^ 2 == -4`, ranges below arithmetic, and `^^` for XOR | The backend can accept some operations beyond those specified |
+| Primitives | Fixed-width integers and aliases, bool, float, double, usize, isize | Execution verified on Windows x64 |
+| Nested and self types | Nested classes and structs, separate scopes, generic shadowing, and `this`, `this*`, and `&this` in fields, parameters, and explicit returns. [Examples](this-return.md) | Partial lifetime analysis of reference fields. Qualified names for nested types are unsupported outside their class |
+| Aliases | `export type Vec2f = Vector2<float>;`, transparent aliases, construction, parameters, returns, imports, and JSON definitions. [Rules](type-aliases.md) | Module scope only. Generic aliases and multiple levels of pointer declarators are unsupported |
+| Manual memory | Aligned allocation, placement construction, destruction, create/dispose, size overflow and null checks, generic nodes containing strings and class owners. [API](memory.md) | The caller tracks active slots and aliases, pairs allocations with the correct deallocator, and destroys each object once |
+| Tuples | Unit, one-element `(x,)`, multiple elements, and `.0` access | Uses C++ tuples. The ABI is unspecified |
+| Collections | Fixed and dynamic arrays, maps, slices, and nested and partial initializer lists. [Array rules](array-initializers.md) | Minimal built-in container methods. `var` cannot infer a bare initializer list |
+| Bounds | Index checks for arrays, strings, vectors, and slices, plus slice-range checks | Violations terminate the process with a diagnostic |
+| Nullable values | `T?`, `null`, `??`, `?.`, and narrowing in simple checks and logical expressions | Partial analysis of aliases and mutations through calls |
+| Functions | Signatures, calls, recursion, forward declarations, defaults, generic free functions, overload resolution, and conflict diagnostics. [Rules](overloads-and-conditionals.md) | Some dependent generic calls, constructors, and operators are checked by the C++ backend |
+| Conditional expressions | `condition ? yes : no`, nesting, lazy branches with throws, common numeric types, nullable results, and move checks | A saved conditional borrow must have a single tracked owner |
+| String parameters | `string` borrows for reading, `&string` borrows for writing, and `new string` makes a copy. Applies to methods, constructors, and lambdas | Containers of strings retain their normal passing rules. C FFI uses the declared signature |
+| Control flow | if/else, while, C-style for with multiple initializers, range and collection loops, indexed iteration, return/break/continue, and throwing calls in conditions and increments | Conservative move analysis in loops |
+| Structs | Fields, methods, constructors, destructors, copies, generics, and operators | Backend can reject copying a struct with unique owners |
+| Classes | Unique ownership, automatic moves at ownership transfers, RAII, `const` methods, and use-after-move and partial-move checks | Conservative control-flow analysis |
+| Inheritance | One base class, virtual/override/final/abstract, and `super(...)` at the start of a constructor | Uses the C++ object model |
+| Returning `this` | Borrowed receiver, implicit return, early `return;`, const, generics, virtual overrides, and throws. [Rules](this-return.md) | Inherited methods retain the declaring class's static type. `?.` is unsupported. Throwing calls on temporaries require a local variable |
+| Access | public/private/protected and access blocks | Top-level visibility uses `export` |
+| Static classes | Restrictions on instantiation, generics, inheritance, lifecycle operations, and members | Emitted as a struct with a deleted constructor |
+| Properties | get/set, expression and block accessors, compound assignments with a single receiver evaluation | Complex custom operator effects need further checks |
+| Extensions | Generic receivers and method type parameters, specialization, overloads, const, `&this` and `this*` returns, JSON metadata, and VS Code completions. [Rules](extensions.md) | Methods only. Private fields remain inaccessible. Selective and transitive imports do not activate extensions |
+| References | `T&` and `const T&` borrow without moving. Legacy prefix syntax is accepted | Conflict and lifetime checks remain partial |
+| Escape analysis | Rejects selected dangling returns and escaping closures, tracks origins of returned views across calls | Conservative tracking of fields, globals, and mutation through aliases |
+| Lambdas | Reference captures, `[this]`, `[&this]`, `[new value]`, and typed parameters | Partial escape checks and incomplete function and closure types |
+| `new` parameters | String copies and deep copies of classes and supported containers | Complex user aggregates may need more support |
+| Layout | `packed`, `alignas`, `sizeof`, and `offsetof` | The backend controls external layout and ABI |
+| Unsafe operations | Pointer types, address-of and dereference in unsafe contexts, and pointer casts | Raw-pointer isolation remains incomplete |
+| Enums | Payload variants, construction, switch expressions and statements, guards, and exhaustiveness checks | Uses C++ variant storage. Nested patterns and explicit discriminants are unsupported |
+| Errors | `exception`, `throws E`, `throws (E, F)`, `throw`, explicit result lowering, scope catch, try/catch, and RAII cleanup | The specified register ABI is unimplemented. Handlers match exact types |
+| Async/await | `async R` returns `Task<R>`. Includes await, start/get/cancel, cooperative scheduling, timers, joinAll, pollReady, and typed background reads | Async instance methods, borrowed payloads, and configurable frame allocators are unavailable. Scheduling does not parallelize computation automatically |
+| Comptime | Compile-time functions and expressions lowered through C++ `consteval` | No dedicated interpreter or general first-class `type` model |
+| FFI | `extern "C"`, imports via `__name(...) as native_symbol`, and linking native objects and libraries | C-compatible signatures only |
+| Modules | Search roots, imports and exports, selectors, aliases, wildcards, and cycle detection. `import std.console;` exposes the module binding `console` and its exported names | Separate compilation caches, type-name collisions, and transitive re-exports need work |
+| Standard library | KMP search, split/trim/replace, nullable parsers, and string extensions. [Text API](text.md). UTF-8 and code-point operations, Windows console I/O, and UTF-8 streams. [Unicode API](unicode.md). Library arrays. [Array API](array.md) | No grapheme segmentation, normalization, or case folding. Element reference analysis is partial. Floating-point parsing crosses the native boundary |
 
-Дополнительно реализованы [игровые и платформенные модули](game-development.md): math/random/time, CFrame/color, окна Win32, HTTP/IO/streams, контейнеры, pool, ECS и sequence/range. `defer`, `test "..." { ... }` и `delegate field;` расширяют текущий синтаксис; точные правила описаны в том же руководстве. Typed IR доступно через `--emit-ir FILE`; его анализ дополняет существующие проверки, а C++-генератор использует проверенные типы AST.
+The [game and platform guide](game-development.md) covers math, random, time, CFrame, color, Win32, HTTP, I/O, pools, ECS, and ranges, plus `defer`, tests, and delegation. `--emit-ir FILE` writes typed IR for additional analysis. The C++ emitter uses checked AST types.
 
-## Существенные отличия от полной реализации
+## Differences from the full specification
 
-Добавлен отдельный [семантический проход и JSON API](semantic-analysis.md): разрешение имён, привязки к объявлениям, проверки аргументов/возврата/присваиваний и данные для VS Code. Зависимые generic-выражения могут откладываться; полный `--check` по-прежнему включает генератор и backend.
+The [semantic analysis and JSON API](semantic-analysis.md) resolves names and bindings, checks arguments, returns, and assignments, and provides editor data. It can defer dependent generic expressions. `--check` also runs emitter and backend checks.
 
-1. **Backend — C++20 → GCC**, а не собственный машинный backend или LLVM IR. На выходе нативный машинный код; интерпретатор для запуска не нужен.
-2. Правило «структуры до 16 байт в регистрах» не навязывается Windows ABI. Обычные параметры структур, классов и строк передаются как const borrow. `T&` разрешает изменение, `new T` запрашивает копию, а прежняя форма `&T` по-прежнему читается. Внешние вызовы используют C ABI платформы.
-3. Ошибка представлена Result с optional value/error и variant. Это явный возврат без C++ exception unwinding, но не обещанная стандартом фиксированная регистровая пара.
-4. Структура, реализующая интерфейс, использует C++ virtual dispatch; отдельные stack fat-pointers `[data, vtable]` пока отсутствуют.
-5. Enum реализован через variant, без гарантии `{u32 tag, union payload}`. Не следует использовать его layout напрямую для FFI.
-6. Владение реализовано через уникальные владельцы и RAII. Полный статический анализ lifetime, алиасов и условных перемещений ещё не завершён. Особенно нельзя полагаться на проверку безопасности сложного кода со ссылками в полях, возвращаемыми views через несколько вызовов и изменениями через алиасы.
-7. В текущем backend signed arithmetic собирается с `-fwrapv`; проверки нулевого делителя, отрицательной целочисленной степени и некорректного сдвига реализованы для основных выражений. Это временные правила, пока стандарт не уточняет числовые крайние случаи.
-8. Объекты классов по умолчанию создают валидный уникальный объект. Противоречие между нулевой инициализацией reference-полей и запретом null в non-nullable типах не решено на уровне стандарта.
-9. Диагностики frontend относятся к Less. Ошибки типов, обнаруженные GCC, также могут показывать сгенерированные имена (`ls_*`) и типы C++; `#line` сохраняет привязку к исходному файлу.
+1. The default backend generates C++20 and invokes GCC for native output. An experimental LLVM backend supports a scalar subset.
+2. Native calls follow the platform ABI. Ordinary Less parameters of concrete class, struct, or string type borrow for reading. `T&` allows mutation, `new T` copies, and legacy `&T` remains accepted. External calls use the platform C ABI.
+3. Errors lower to an explicit result with optional values and variant errors. The fixed register-pair ABI is unfinished.
+4. Struct implementations of interfaces use C++ virtual dispatch. The specified fat-pointer layout `[data, vtable]` is unfinished.
+5. Enums use variant storage. Their layout is unstable for FFI.
+6. Classes use unique owners and RAII. Lifetime, alias, conditional move, reference field, and returned view checks remain incomplete.
+7. GCC uses `-fwrapv` for signed arithmetic. Basic expressions check zero divisors, negative integer exponents, and invalid shifts. Some edge cases still need language-level rules.
+8. Class declarations produce valid unique owners by default. The specification still needs to reconcile zero initialization of reference fields with non-nullability.
+9. Diagnostics from GCC can show generated names such as `ls_*` and C++ types. `#line` preserves the Less source location.
 
-## Следующие необходимые части
+## Remaining compiler work
 
-Для полной версии требуются отдельное типизированное представление и CFG-анализ владения/lifetime, управление frames/allocators для async и безопасные instance receivers, собственный интерфейсный ABI, точный layout enum и результатов ошибок, reflection/comptime и устранение оставшихся расхождений грамматики. Эти части не заменены заглушками, которые молча принимали бы программу как поддержанную.
+Complete the typed representation and control-flow lifetime analysis, async frame allocators and safe receivers, interface ABI, enum and error layout, comptime and reflection, and remaining grammar gaps.
 
-Публичная std перенесена на Less; скрытые реализации контейнеров и игровых систем на C++ удалены. Нативные операции сгруппированы в std.internal. Текущие границы и изменения совместимости: [standard-library.md](standard-library.md).
+The public libraries are written in Less and use explicit runtime bindings for native operations. See [standard-library.md](standard-library.md).

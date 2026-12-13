@@ -1,11 +1,11 @@
 import std.console;
 
 string describe(int value) {
-    return $"Число: {value}";
+    return $"Number: {value}";
 }
 
 string describe(string value) {
-    return "Строка: " + value;
+    return "String: " + value;
 }
 
 class Counter {
@@ -26,6 +26,6 @@ int main() {
 
     Counter counter;
     counter.add(2).add("abc");
-    console.writeLine(counter.value == 5 ? "Готово" : "Ошибка");
+    console.writeLine(counter.value == 5 ? "Done" : "Error");
     return 0;
 }

@@ -1,64 +1,64 @@
-# Семантический анализ и JSON API
+# Semantic Analysis and the JSON API
 
-VS Code получает ошибки Less во время редактирования. `S_UNSAFE_REQUIRED` отмечает операции с сырыми указателями, вызовы соответствующих функций `std.memory` и функции, объявленные с модификатором `unsafe`. Модификатор действует на вызов. Внутри самой функции операции с указателями также требуют блока или префикса `unsafe`.
+VS Code shows Less diagnostics as you edit. `S_UNSAFE_REQUIRED` marks raw-pointer operations and calls to unsafe functions, including those in `std.memory`. The `unsafe` function modifier applies at the call site. Inside the function, pointer operations still require an unsafe block or prefix.
 
-`W_REDUNDANT_UNSAFE` указывает на область, которой разрешение не понадобилось. `W_UNUSED_LOCAL` отмечает неиспользованные локальные числовые переменные. Префикс `_` подходит для намеренно неиспользуемых имён. При проверке на сохранении VS Code также показывает предупреждения нативного компилятора при успешной проверке.
+`W_REDUNDANT_UNSAFE` flags unnecessary unsafe contexts. `W_UNUSED_LOCAL` flags unused local numeric variables. Use a leading `_` for intentionally unused names. On save, VS Code also displays backend warnings from a successful check.
 
-`W_ZERO_DIVISOR` указывает на литеральный ноль в целочисленном делении или остатке. Анализ происхождения ссылок учитывает аргументы методов расширения при проверке возвращаемых ссылок и срезов.
+`W_ZERO_DIVISOR` flags a literal zero in integer division or remainder. Analysis of returned references and slices tracks origins through arguments of extension methods.
 
-`S_UNHANDLED_ERROR` отмечает вызов, оператор, `await` или `throw`, для которого остаются неперехваченные типы ошибок. Сопоставление учитывает специализацию generic-типа и объявление в модуле. **Propagate with throws** добавляет недостающие типы в сигнатуру. Локальное исправление добавляет обработчик к существующему `try` либо перед инструкцией с вызовом. Заглушка завершает процесс через `panic`. Замените её обработкой конкретной ошибки. Для `main` доступно локальное перехватывание. Через `Ctrl+.` также можно удалить дубликат `catch` или лишний `unsafe`, пометить инструкцию как `unsafe` и добавить префикс `_` намеренно неиспользуемой переменной.
+`S_UNHANDLED_ERROR` marks a call, operator, `await`, or `throw` whose error goes unhandled. Matching accounts for generic specialization and module identity. **Propagate with throws** adds missing error types to the signature. A local fix inserts a handler in an existing `try` or before the throwing statement. Replace the generated `panic` stub with error-specific handling. `main` can use a local handler. `Ctrl+.` also offers fixes for duplicate `catch`, missing or redundant `unsafe`, and intentionally unused variables.
 
-Для возвращаемых срезов происхождение теперь вычисляется по графу управления. Переприсваивание меняет источник на текущем пути. На слиянии веток анализ учитывает все доходящие источники, в том числе из циклов. Если хотя бы один возможный источник лежит в локальной памяти, VS Code показывает `S_LIFETIME` на выражении возврата. Передача среза по значению сохраняет происхождение его буфера.
+Control-flow analysis tracks the origins of returned slices. Reassignment changes the origin on the current path. At a merge, analysis considers all incoming origins, including loops. A possible origin in local storage produces `S_LIFETIME` on the return expression. Passing a slice by value preserves the origin of its buffer.
 
-Проверка охватывает обычные ветки, циклы и локальные переменные. Она пока не отслеживает присваивания через поля и произвольные алиасы, а модель исключительных переходов и действий `defer` остаётся частичной.
+The analysis covers ordinary branches, loops, and local variables. Assignments through fields and arbitrary aliases, exceptional edges, and `defer` effects remain partially modeled.
 
-В режиме JSON компилятор использует также проверки заимствования, которые пока выполняются при понижении AST. Понижение выполняется в памяти без запуска GCC. Ошибки этого этапа приходят с кодом `S_LOWERING`. Недостижимая инструкция после безусловного выхода даёт предупреждение `W_UNREACHABLE`. Серьёзность соответствует LSP. Значение `1` обозначает ошибку, а `2` — предупреждение. Предупреждения сохраняют успешный код завершения. Предупреждения этого прохода относятся к открытому корневому файлу. Ошибки могут приходить и из импортов.
+JSON mode also runs borrowing checks during in-memory AST lowering without launching GCC. These diagnostics use `S_LOWERING`. `W_UNREACHABLE` flags a statement after unconditional control flow. LSP severity `1` means error and `2` means warning. Warnings alone do not cause a failing exit code. This pass reports warnings in the root file and errors in both the root and imports.
 
-Перед генерацией C++ компилятор выполняет отдельный проход разрешения имён и проверки типов. Он связывает обращения с объявлениями, учитывает области видимости, импорты, доступ к членам и выбранные перегрузки. Проверяются типы инициализации, присваиваний, аргументов, значений возврата, массивов, nullable и const-ссылок. Для функций и методов используется тот же механизм выбора перегрузок, что при генерации программы.
+Before generating C++, the compiler resolves names, checks types, and binds uses to declarations. The pass handles scopes, imports, member access, and overload selection. It checks initializers, assignments, arguments, return values, arrays, nullable types, and const references. The emitter uses the same overload rules.
 
 ```powershell
 .\build\lessc.exe examples\core.les --analyze-json
 .\build\lessc.exe examples\text.les -I library --analyze-json > build\analysis.json
 ```
 
-Этот режим не запускает GCC и не записывает промежуточный C++ или исполняемый файл на диск. Код завершения — `0`, если этот проход не нашёл ошибок, иначе `1`. Обычные сборка и `--check` выполняют этот проход, затем сохраняют дополнительные проверки генератора и C++ backend.
+This mode runs without GCC or intermediate C++ and executable files. The exit code is `0` if analysis finds no errors and `1` otherwise. A normal build and `--check` also run emitter and backend checks.
 
-Для редактора предусмотрен `--source-stdin`: путь аргумента обозначает настоящий корневой файл, а содержимое приходит в stdin как UTF-8. Файл может ещё не существовать. Импорты разрешаются относительно его каталога и `-I`; их содержимое читается с диска. Корневой файл на диске не изменяется. В Windows сохраняются исходные CRLF, кириллица и другие Unicode-символы в путях.
+Use `--source-stdin` for unsaved text. The file argument gives the root path, and standard input carries its UTF-8 contents. The root file can be absent from disk. Imports resolve relative to it and to `-I` directories and are read from disk. The compiler leaves the root file untouched and preserves CRLF and Unicode paths on Windows.
 
-## Формат ответа
+## Response format
 
-`schemaVersion: 1`, `positionEncoding: "utf-16"`. Все пути абсолютные; строки и позиции в диапазонах нумеруются с нуля, конец диапазона исключается. Позиции обычных текстовых диагностик CLI по-прежнему начинаются с единицы и считают UTF-8 байты.
+`schemaVersion: 1` uses `positionEncoding: "utf-16"`. Paths are absolute. Lines and characters are zero-based and range ends are exclusive. Text CLI diagnostics still use one-based lines and UTF-8 byte columns.
 
-| Поле | Содержимое |
+| Field | Contents |
 | --- | --- |
-| `success` | Анализ не нашёл ошибок, возможны предупреждения |
-| `complete` | Не было ошибок восстановления и отложенных зависимых типов |
-| `files` | Пути исходников и `contentHash`: FNV-1a 64-bit по UTF-8 без начального BOM, 16 hex-цифр |
-| `symbols` | ID, имя, вид, тип, сигнатура, параметры, модуль, родитель, доступ, позиция объявления |
-| `expressions` | Типы выражений, позиция опорного токена, `target` ID объявления, `deferred`; для разрешённых вызовов также эффективная сигнатура и параметры |
-| `diagnostics` | Путь, диапазон, `severity`, `code`, сообщение и необязательное поле `data` с типами, импортами и позициями для быстрых исправлений |
+| `success` | Analysis found no errors. Warnings may still be present |
+| `complete` | There are no recovery errors or unresolved dependent types |
+| `files` | Source paths and `contentHash`, a 64-bit FNV-1a hash of UTF-8 without an initial BOM, encoded as 16 hex digits |
+| `symbols` | ID, name, kind, signature, parameters, module, parent, access, and declaration location |
+| `expressions` | Expression type, token range, `target` declaration ID, and `deferred`. Resolved calls also carry the effective signature and parameters |
+| `diagnostics` | Path, range, `severity`, `code`, message, and optional `data` field with types, imports, and positions for quick fixes |
 
-Тип представлен объектом с `name`, `display`, `args`, `arrays`, `reference`, `constant`, `nullable`, `pointer`, `ownerReference`. Размерности идут от внутренней к внешней: `""` — динамический массив, `".."` — срез, число — фиксированный массив. Лямбда имеет тип `function`, в `args` сначала параметры, последним результат.
+Type objects have `name`, `display`, `args`, `arrays`, `reference`, `constant`, `nullable`, `pointer`, and `ownerReference`. Array dimensions run from inner to outer. `""` means dynamic, `".."` means slice, and a number means fixed length. Lambdas have type `function`, with parameters first and the result last in `args`.
 
-ID связывает употребление с конкретным объявлением, включая затенённые переменные и перегрузки. ID основан на пути и позиции и может измениться после редактирования. Для специализации generic-функции `target` указывает на исходное объявление, а тип и параметры употребления содержат выведенные типы. Диапазоны выражений обозначают токены привязки, а не полное поддерево выражения. `scopeRange` пока консервативный: от содержащей функции/объявления до конца файла; для точных вложенных областей редактор использует свой синтаксический индекс.
+An ID binds a use to a declaration, including shadowed locals and overloads. It depends on the path and position and may change after edits. For generic specializations, `target` identifies the original declaration. Types at the use site contain substitutions. Expression ranges identify anchor tokens. `scopeRange` conservatively extends from the enclosing declaration to the end of the file. The editor determines exact nested scopes with its local index.
 
-## Подключение VS Code
+## VS Code integration
 
-`W_BLOCKING_TASK_GET` указывает на синхронное ожидание внутри `async`. Для простого вызова `job.get()` на владеющей переменной быстрое исправление **Replace Task.get() with await** подставляет `(await job)`. Скобки сохраняют приоритет окружающих операций.
+`W_BLOCKING_TASK_GET` flags synchronous waiting in an `async` function. For a simple `job.get()`, **Replace Task.get() with await** substitutes `(await job)`. The parentheses preserve precedence.
 
-Расширение 0.2.0 запускает анализ после короткой паузы при вводе в доверенном проекте. Текст несохранённого корневого документа передаётся через stdin. Типы переменных, подсказки по получателю, hover, выбранные сигнатуры, определения и поиск употреблений используют данные компилятора, когда они доступны.
+Since version 0.2.0, the extension runs analysis after a brief editing pause in trusted projects. It sends unsaved root text through standard input. Completions, hover, signatures, definitions, and references use compiler data when available.
 
-Результаты проверяются по версии документа и хэшам всех зависимостей. Изменение документа или файлов проекта сбрасывает снимки. Если импорт открыт с несохранёнными изменениями, отличающимися от диска, такой снимок отклоняется: сохраните импорт для анализа зависимых файлов. Запуски последовательны, имеют таймаут и ограничение размера ответа, аргументы передаются без shell.
+Document versions and dependency hashes invalidate stale results. If an open import differs from disk, save it before analyzing dependents. Compiler processes run sequentially, with time and response size limits and arguments passed directly without a shell.
 
-При неполном коде, старом или недоступном компиляторе, в Restricted Mode остаётся терпимый локальный парсер. Данные с зависимым неизвестным типом не считаются окончательным ответом. В Problems собственные ошибки этого прохода помечены `lessc analysis`; сохранение дополнительно запускает полный `lessc --check` с источником `lessc`.
+With incomplete source, an unavailable compiler, or Restricted Mode, the extension uses its tolerant local parser. Unresolved dependent types are provisional. The Problems panel labels semantic diagnostics `lessc analysis`. Saving also runs `lessc --check` and labels its diagnostics `lessc`.
 
-## Текущие границы
+## Current limits
 
-Это отдельная семантическая основа, а не завершённая реализация стандарта. Проверки владения и времён жизни, полнота путей возврата, exhaustiveness и часть правил нативных шаблонов остаются в генераторе/backend. В generic-теле обращения к членам зависящего типа могут откладываться до специализации; тогда `complete` равен `false`. Интерполяция строк пока не предоставляет редактору привязки вложенных выражений. Для окончательной проверки программы используйте `--check` или сборку.
+Ownership, lifetime, return coverage, exhaustiveness, and some native generic rules require the emitter or backend. Generic member references may be deferred, in which case `complete` is `false`. Interpolation does not yet provide anchors for nested expressions. Run `--check` or build to validate the full program.
 
 
 ## Typed IR
 
-`lessc source.les --emit-ir output.ir` сохраняет экспериментальное типизированное представление с блоками управления, значениями и привязками вызовов. Дополнительный проход проверяет возможные перемещения и сводки источников возвращаемых ссылок. В JSON типов доступно необязательное поле taskErrors; display показывает ошибки отложенного Task. Это дополнение схемы 1: клиенты могут игнорировать незнакомые поля.
+`lessc source.les --emit-ir output.ir` writes experimental typed IR with control-flow blocks, values, and resolved calls. Additional passes analyze potential moves and returned reference origins. JSON type records may include `taskErrors`. `display` includes deferred task error types. This is an additive schema 1 change, so clients may ignore unknown fields.
 
-Переходы `invoke` для проверенных вызовов, операторов и `await` перечисляют путь успеха и отдельный переход для каждого типа ошибки. `throw` направляется в ближайший подходящий обработчик или к выходу `error.propagate`. Выполнение `defer` и уничтожение владельцев пока остаются в C++-генераторе. Анализ полей, хранящих ссылки, и эффектов вызовов остаётся частичным.
+`invoke` edges for throwing calls, operators, and `await` list a success path and one path per error. `throw` goes to the nearest matching handler or to `error.propagate`. The C++ emitter still runs `defer` and destroys owners. Analysis of reference fields and call effects remains partial.

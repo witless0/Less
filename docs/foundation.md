@@ -1,56 +1,56 @@
-# Основа Less и сравнение с C++
+# Less fundamentals and comparison with C++
 
-Целевая платформа этой работы — Windows x64 с GCC. Таблица отделяет проверяемый результат текущего этапа от условий завершения дорожной карты.
+These measurements and implementation checks target Windows x64 with GCC.
 
-| Пункт | Что можно проверить | Что требуется дальше |
+| Area | What you can verify today | Remaining work |
 | --- | --- | --- |
-| 1. Измерения | Эквивалентные ядра Less и C++ для вычислений, массивов и чтения строк, контроль результата, время исполнения, сборки и размер EXE | Добавить ECS, память, время кадра и повторную сборку |
-| 2. Семантика | Явная проверяемая арифметика i64 и описание текущих правил ниже | Единые правила числовых преобразований, порядка вычисления и совместимости редакций |
-| 3. Компилятор | Общий индекс символов для анализа всех функций, текстовый IR по запросу, откат без копирования потока токенов | Перенести типизацию и генерацию на единое представление с точной моделью ошибок и очисток |
-| 4. Безопасность | Проверки мутации, происхождение ссылок из аргументов и анализ переприсваивания возвращаемых срезов по графу управления | Анализ алиасов, частичных перемещений и времени жизни полей и замыканий, точные переходы при ошибках |
-| 5. Стоимость | Счётчики владельцев, сырой памяти и буферов массивов, стек фиксированной вместимости, арена | Настраиваемые аллокаторы контейнеров, наблюдаемость всех копий и проверяемый запрет аллокаций |
+| 1. Measurements | Matched Less and C++ kernels for arithmetic, arrays, and line reading, with correctness checks, execution time, build time, and executable size | Add ECS, memory, frame-time, and rebuild measurements |
+| 2. Semantics | Checked `i64` arithmetic and documented conventions | Unify numeric conversions, evaluation order, and edition compatibility |
+| 3. Compiler | Shared symbol index, optional textual IR, parser backtracking without copying the token stream | Unify typing and code generation around a representation that models errors and cleanup precisely |
+| 4. Safety | Mutation checks, argument-based reference origins, and control-flow analysis of reassigned return slices | Track aliases, partial moves, and lifetimes of fields and closures, including error paths |
+| 5. Cost | Counters for owners, raw allocations, and array buffers, plus a fixed-capacity stack and an arena | Configurable container allocators, accounting for copies, and a checked allocation-free mode |
 
-## Сравнительные измерения
+## Comparative measurements
 
 ```powershell
 cmake --build build
 py -3 benchmarks/compare.py --runs 7
 ```
 
-Скрипт использует один GCC с `-O2` для обеих программ. В C++ ядро массива использует проверяемый доступ через `at`. Разогрев исключается, порядок программ чередуется, контрольные суммы должны совпадать. Время исполнения измеряется внутри программы. Время сборки включает запуск соответствующего драйвера и линковку. Отчёт `build/benchmark.json` содержит отдельные измерения, медианы и версии инструментов.
+Both versions use the same GCC toolchain with `-O2`. The C++ array kernel uses checked `at` access. The benchmark excludes warm-up, alternates program order, and verifies matching checksums. Programs measure their own runtime. Build time includes invoking the driver and linking. `build/benchmark.json` records measurements, medians, and tool versions.
 
-Для сравнения изменений запусти измерение на том же компьютере и передай новый путь через `--output`. Собирать и запускать сравнения следует без фоновых тестов. Три ядра характеризуют лишь выбранные программы. Текстовое ядро читает одни и те же байты, включая NUL, и исключает создание строки из времени исполнения. Размеры EXE включают различия в используемом runtime и статических библиотеках.
+To compare changes, run on the same machine and choose a new path with `--output`. Avoid background tests during sampling. These three kernels measure only the selected programs. The text kernel processes the same bytes, including NUL, and excludes string construction from timing. Executable size includes runtime and static library differences.
 
-`--rebuilds 7` дополнительно измеряет первую сборку с пустым нативным кэшем и семь повторных сборок с подтверждённым попаданием в кэш. Время повторной сборки включает frontend, препроцессор и линковку. Отчёт сохраняет каждый замер и медиану в `build.lessIncremental`.
+`--rebuilds 7` also measures a cold build and seven rebuilds with confirmed native cache hits. Rebuild time includes the frontend, preprocessor, and linker. The report stores individual results and medians in `build.lessIncremental`.
 
-## Числа и владение
+## Numbers and ownership
 
-Обычный параметр с конкретным типом структуры, класса или строки заимствует аргумент для чтения. Например, `void inspect(Point point)` принимает неизменяемую ссылку без копии. `Point& point` разрешает изменение исходного объекта, а `new Point point` создаёт отдельную копию. Запись `const Point&` явно обозначает тот же режим чтения. Старый префикс `&Point` принимается для совместимости. Унарный оператор взятия адреса остаётся `&value`.
+A parameter with a concrete struct, class, or string type borrows its argument for reading. `void inspect(Point point)` accepts a read-only reference without copying. `Point& point` permits changes to the original and `new Point point` makes a copy. `const Point&` spells out the read-only case. The older `&Point` syntax is accepted for compatibility. The address-of operator remains `&value`.
 
-Первичные типы, указатели, встроенные массивы и голые generic-параметры сохраняют свои правила передачи. Корутинные handle сохраняют передачу владения. Это правило относится к параметрам, поэтому локальная переменная `Point point` по-прежнему хранит значение. Код, который раньше изменял локальную копию параметра-структуры, следует объявлять с `new`.
+Primitive types, pointers, built-in arrays, and bare generic parameters retain their existing passing rules. Coroutine handles retain ownership transfer. The borrowing default applies to parameters. A local `Point point` still stores a value. Use `new` to request a mutable local copy of a struct parameter.
 
-`std.integer` предоставляет `checkedAdd`, `checkedSub`, `checkedMul` и `checkedDiv` для `long` (i64). Результат имеет тип `long?`. Переполнение даёт `null`. Деление на ноль также даёт `null`, допустимое деление округляется к нулю. Для операций сначала проверяются границы, затем выполняется арифметика.
+`std.integer` provides `checkedAdd`, `checkedSub`, `checkedMul`, and `checkedDiv` for `long` (`i64`). Each returns `long?`, with `null` for overflow or division by zero. Successful division truncates toward zero. The functions check bounds before performing arithmetic.
 
-`checkedInt(long)` и `checkedU32(long)` возвращают `null`, если значение нельзя представить в `int` или `u32` соответственно.
+`checkedInt(long)` and `checkedU32(long)` return `null` if the value cannot be represented in `int` or `u32` respectively.
 
-Явное `float/double as Integer` отбрасывает дробную часть к нулю. Если результат не помещается в целевой тип, исходное значение бесконечно или равно NaN, программа завершается диагностикой. Правило охватывает явные приведения к целым типам и не меняет смысл преобразования к `bool`.
+An explicit floating-point-to-integer conversion truncates toward zero. A result outside the target type's range, infinity, or NaN causes a runtime diagnostic. Conversion to `bool` follows its own rules.
 
-Для обычной арифметики текущая сборка GCC использует `-fwrapv`. Смешанные типы и потенциально сужающие преобразования требуют отдельного контракта Less. Действующие правила по владельцам и ссылкам приведены в [статусе реализации](implementation-status.md).
+The GCC backend uses `-fwrapv` for ordinary arithmetic. Mixed types and potentially narrowing conversions still need a Less-specific contract. See [implementation status](implementation-status.md) for the current rules.
 
-Проверка мутации теперь считает изменяемый метод или параметр `&T` потенциально меняющим хранилище. Если компилятор видит живое представление того же хранилища, вызов отклоняется. Проверка пока консервативна и может отклонить вызов, который в действительности не меняет буфер. Встроенные операции контейнеров без деклараций моделируются отдельно. Анализ сохраняет существующие ограничения для произвольных алиасов, стороннего кода и неизвестного происхождения ссылок.
+A mutable method or an `&T` parameter can potentially change storage. The compiler rejects the call if it can see a live view of that storage. This conservative check can also reject calls that happen to leave the buffer unchanged. Built-in container operations are modeled separately. Analysis of arbitrary aliases, external code, and unknown reference origins remains limited.
 
-## Стоимость памяти
+## Memory costs
 
-`lessc source.les --allocation-stats` включает счётчики для текущего потока. `memory.allocationCounts()` возвращает накопленное число созданных владельцев (`owners`), сырых выделений (`rawBlocks`), буферов динамических массивов (`arrayBlocks`) и сумму запрошенных байтов (`requestedBytes`). Сравнивай снимки вокруг нужного участка. Сырые байты включают служебные данные выравнивания. Счётчики относятся к запросам и не измеряют объём живой памяти. Буферы строк, корутин и сторонние нативные выделения пока находятся вне учёта. Без флага счётчики равны нулю, а `memory.allocationStatsEnabled()` возвращает false.
+`lessc source.les --allocation-stats` enables counters for the current thread. `memory.allocationCounts()` reports cumulative counts of owners (`owners`), raw blocks (`rawBlocks`), dynamic array buffers (`arrayBlocks`), and bytes requested (`requestedBytes`). Take snapshots around the code under measurement. Raw bytes include allocator alignment overhead. These counters track allocation requests. String buffers, coroutines, and native library allocations are outside their scope. With the flag disabled, counters stay zero and `memory.allocationStatsEnabled()` returns `false`.
 
-`std.arena.Arena` владеет одним сырым блоком фиксированного размера. `allocate(bytes, alignment)` возвращает адрес или `null`, сохраняя состояние при отказе. После `reset()` и уничтожения арены старые адреса недействительны. За уничтожение объектов, созданных в сырой памяти, отвечает вызывающий код.
+`std.arena.Arena` owns one fixed-size raw block. `allocate(bytes, alignment)` returns an address or `null`, leaving the arena unchanged on failure. Addresses expire when the arena is reset or destroyed. The caller is responsible for destroying objects constructed in the raw storage.
 
-`std.fixed_stack.FixedStack32<T>` хранит до 32 элементов во встроенных слотах. `push` возвращает false при заполнении, `pop` возвращает `null` для пустого стека. Рост буфера отсутствует. Стоимость создания, копирования или уничтожения самого элемента зависит от его типа.
+`std.fixed_stack.FixedStack32<T>` holds up to 32 items in inline slots. `push` returns `false` when full, and `pop` returns `null` when empty. The buffer has fixed capacity. The cost of moving, copying, or destroying an item depends on its type.
 
-## Проверки
+## Tests
 
 ```powershell
 ctest --test-dir build -R "^foundation$" --output-on-failure
 ```
 
-Тест проверяет арифметические границы, счётчики в обоих режимах, заполнение стека и отклонение мутации при доступном представлении.
+The test checks arithmetic limits, counters in both modes, stack capacity, and rejection of mutation while a live view exists.

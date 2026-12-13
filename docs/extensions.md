@@ -1,6 +1,6 @@
-# Расширения generic-типов
+# Generic type extensions
 
-Расширение добавляет синтаксис вызова метода к существующему типу. Оно не меняет layout объекта и не добавляет поля, конструкторы, virtual-методы или доступ к private/protected. Внутри доступен `this`, обозначающий получателя. Тип нужно объявить или импортировать обычным способом.
+An extension lets you call new methods on an existing type. It preserves the object's layout and leaves fields, constructors, virtual methods, and private or protected access to the original type. Inside the extension, `this` refers to the receiver. Declare or import the receiver type normally.
 
 ```less
 extension<T> List<T> {
@@ -11,11 +11,11 @@ extension<T> List<T> {
 };
 ```
 
-Это пример при условии, что в вашем `List<T>` есть публичный `add(T)`. Сам модуль списка компилятор не дописывает. Для `List<int>` параметр `T` выводится как `int`. `T` после `extension` объявляет параметр самого расширения; `List<T>` указывает шаблон получателя. Запись `extension List<T>` не объявляет новый `T` автоматически.
+This example assumes `List<T>` has a public `add(T)`. For `List<int>`, the receiver parameter `T` is inferred as `int`. `extension<T>` declares the generic parameter, and `List<T>` specifies the receiver type. `extension List<T>` does not implicitly declare `T`.
 
-## Изменение и чтение
+## Mutable and read-only receivers
 
-`extension<T> List<T>` получает изменяемую ссылку. Чтобы разрешить вызовы на неизменяемом заимствовании, используйте `extension<T> const List<T>`. Обычный параметр класса `List<int> list` является неизменяемым заимствованием; `&List<int> list` — изменяемым.
+`extension<T> List<T>` uses a mutable borrow. Use `extension<T> const List<T>` to allow calls through a read-only borrow. An ordinary `List<int> list` class parameter is read-only, while `&List<int> list` is mutable.
 
 ```less
 extension<T> const Array<T> {
@@ -23,9 +23,9 @@ extension<T> const Array<T> {
 };
 ```
 
-Метод требует непустой массив. `const` пишется у типа получателя, а не после сигнатуры метода расширения. Расширение не перемещает и не копирует сам контейнер. Передача элементов подчиняется обычным правилам владения и заимствования.
+The method requires a nonempty array. Put `const` on the receiver type. The extension borrows its receiver, and the usual ownership rules apply to its elements.
 
-## Параметры самого метода
+## Method type parameters
 
 ```less
 extension<T> const Array<T> {
@@ -37,27 +37,27 @@ int a = numbers.echo(7);
 string b = numbers.echo<string>("hello");
 ```
 
-`T` выводится из `Array<int>`, `U` — из аргумента или из явного `<string>`. Явные аргументы вызова относятся к параметрам метода; повторять `T` в вызове не нужно. Если `U` используется только в результате, его нужно указать явно. Метод и расширение должны использовать разные имена generic-параметров: `extension<T> ... { ... method<T>() ... }` диагностируется как затенение.
+The compiler infers `T` from the `Array<int>` receiver and `U` from the argument or explicit `<string>`. Type arguments on a call apply to the method's own parameters. Specify `U` explicitly if it appears only in the return type. Extension and method parameters must have different names to avoid shadowing.
 
-## Специализации и перегрузки
+## Specializations and overloading
 
-Можно объявить `extension List<int>` для конкретного типа и `extension<T> Box<Array<T>>` для вложенного шаблона. Неподходящий тип получателя исключается из кандидатов. При одинаковом качестве аргументов конкретная специализация выигрывает у общего шаблона; вложенные шаблоны сравниваются по применимости. Несравнимые подходящие шаблоны дают ошибку неоднозначности.
+You can specialize an extension for `List<int>` or for a nested form such as `Box<Array<T>>`. The compiler excludes extensions with incompatible receivers. If argument matches tie, the more specific extension wins. The compiler reports ambiguity when applicable specializations cannot be ordered.
 
-Методы расширения поддерживают обычные перегрузки, default-аргументы и `throws`. Настоящий метод класса имеет приоритет по имени; если он найден, расширение не подменяет его. При наличии изменяемого и const-вариантов на изменяемом объекте выбирается изменяемый, на неизменяемом — const-вариант. Для nullable-получателей поддержаны вызовы через `?.` с ленивым вычислением аргументов для результатов по значению.
+Extension methods support overloads, default arguments, and `throws`. A member of the same name takes precedence. On a mutable receiver, a mutable overload takes precedence over an otherwise equivalent `const` overload. On a read-only receiver, only the `const` overload applies. A nullable receiver supports `?.` for value-returning calls and evaluates arguments only when present.
 
-`&this`, `const &this` и `this*` в сигнатурах расширения обозначают тип получателя с его generic-аргументами. Результат нужно возвращать явно, например `&this borrow() { return this; }`. Голый автоматический возврат `this method()` остаётся возможностью обычных методов класса.
+In extension signatures, `&this`, `const &this`, and `this*` refer to the receiver type with its generic arguments. Return explicitly, for example `&this borrow() { return this; }`. The implicit return of `this method()` applies to regular methods.
 
-## Модули и редактор
+## Imports and editor support
 
-Для подключения из другого модуля объявите `export extension<T> ...` и импортируйте модуль целиком: `import collections.extras;`. Неэкспортированное расширение доступно только в своём модуле. Транзитивный импорт не включает расширения неявно. Выборочные импорты не подключают extension-блоки.
+To use an extension in another module, declare it with `export extension<T> ...` and import the whole module, for example `import collections.extras;`. Non-exported extensions are local to their module. Selective and transitive imports do not activate extension blocks.
 
-VS Code подставляет типы получателя в параметры и результат метода, фильтрует специализации и использует выбранную компилятором сигнатуру для корректного завершённого вызова. В неполном коде остаётся приближённый выбор.
+VS Code substitutes receiver types in parameters and return values, filters specializations, and uses the compiler's selected signature for a complete call. In incomplete code, it can show an approximate match.
 
-Проверяемый пример для существующего `Array<T>`: `examples/generic_extensions.les`.
+See `examples/generic_extensions.les` for a runnable example using `Array<T>`.
 
 ```powershell
 .\build\lessc.exe examples\generic_extensions.les -I library -o build\generic_extensions.exe
 .\build\generic_extensions.exe
 ```
 
-Код завершения `0` означает, что проверки примера прошли.
+An exit code of `0` means the example passed its checks.

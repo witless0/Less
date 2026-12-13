@@ -1,10 +1,10 @@
-# Участие в разработке
+# Contributing to Less
 
-Less находится в экспериментальном состоянии. Перед изменением поведения языка сверяйтесь со спецификацией в `spec/` и таблицей реализации в `docs/implementation-status.md`.
+Less is experimental. Before changing language behavior, consult the specification in `spec/` and the implementation table in `docs/implementation-status.md`.
 
-## Компилятор
+## Compiler
 
-Среда сборки: Windows x64, GCC с поддержкой C++20, CMake 3.20+, Ninja и Python 3. GCC должен быть доступен в `PATH` и при запуске тестов.
+The build requires Windows x64, GCC with C++20 support, CMake 3.20+, Ninja, and Python 3. Keep GCC on `PATH` when running tests.
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -12,13 +12,13 @@ cmake --build build
 ctest --test-dir build --output-on-failure -j 1
 ```
 
-Если CMake не находит Python, передайте `-DPython3_EXECUTABLE=...` с путём к интерпретатору. Убедитесь, что CTest обнаружил тесты, а не завершился с сообщением об их отсутствии.
+If CMake cannot find Python, pass `-DPython3_EXECUTABLE=...` with the interpreter path. Check that CTest discovered the suite before interpreting the result.
 
-Для исправления ошибки приложите минимальный `.les`-пример и добавьте проверку в соответствующую группу `tests/`. Проверяйте как успешное выполнение, так и диагностику неверного кода, если изменение затрагивает правила типов или владения.
+For bug fixes, include a minimal `.les` example and add a check to the relevant group in `tests/`. For changes to type or ownership rules, cover both successful execution and diagnostics for invalid code.
 
-## Расширение VS Code
+## VS Code extension
 
-После сборки компилятора выполните из `editors/vscode-less` с Node.js 24 и pnpm 11:
+After building the compiler, run the following from `editors/vscode-less` using Node.js 24 and pnpm 11.
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -27,12 +27,12 @@ pnpm test
 pnpm run package
 ```
 
-Часть тестов расширения использует `build/lessc.exe`; без него эти проверки пропускаются. Сборка расширения обновляет комплект std и уведомления о лицензиях зависимостей. Их следует сохранять при распространении VSIX.
+Some extension tests use `build/lessc.exe` and skip those cases when the binary is unavailable. Building the extension updates the bundled standard library and dependency license notices. Keep those notices when distributing the VSIX.
 
-## Подготовка публикации
+## Preparing a release
 
-Проверьте `git status --short` и `git diff --cached` перед коммитом. Локальные настройки IDE, зависимости и результаты сборки исключены через `.gitignore`. Каталог `.local/` предназначен для личных экспериментов и резервных копий. Не добавляйте его принудительно в Git.
+Run `git status --short` and `git diff --cached` before committing. `.gitignore` excludes local IDE settings, dependencies, and build outputs. Keep personal experiments and backups in the ignored `.local/` directory.
 
-Документация должна отражать реализованное поведение. Игровые и платформенные модули реализованы как экспериментальные API и могут меняться; их правила и ограничения описаны в `docs/game-development.md`. При публикации укажите известные ограничения и требования к GCC; runtime-заголовки и библиотека Less необходимы для использования компилятора.
+Write user-facing documentation, release notes, editor messages, and diagnostics in English. Document implemented behavior and known limitations. The game and platform modules are experimental. See `docs/game-development.md` for details. When preparing a release, include the GCC requirements, runtime headers, and Less standard library.
 
-GitHub Actions проверяет сборку и тесты на Windows. Первая проверка workflow в GitHub необходима после загрузки репозитория: локальный запуск не проверяет доступность runner и работу Actions.
+GitHub Actions builds and tests on Windows. After publishing a repository change, check the workflow on GitHub to verify the runner and Actions configuration.

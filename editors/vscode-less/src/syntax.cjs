@@ -20,7 +20,7 @@ function lex(text) {
         if (text[i++] === quote) { closed = true; break; }
       }
       tokens.push({ kind: quote === "'" ? 'char' : 'string', text: text.slice(start, i), start, end: i });
-      if (!closed) errors.push({ start, end: i, message: 'Unterminated literal / Незакрытый литерал' });
+      if (!closed) errors.push({ start, end: i, message: 'Unterminated literal' });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) { while (/[A-Za-z0-9_]/.test(text[i] || '\0')) i++; tokens.push({ kind: 'id', text: text.slice(start, i), start, end: i }); continue; }

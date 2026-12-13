@@ -1,20 +1,20 @@
 # Less Programming Language — VS Code
 
-Поддержка нативного языка Less для файлов `.les`. Расширение использует отдельный Language Server и работает с несохранённым и незавершённым кодом.
+Less language support for VS Code. The extension runs a separate language server and works with unsaved and incomplete source.
 
-## Установка
+## Installation
 
-Сначала соберите VSIX по инструкции в разделе «Разработка». Пакет появится в корневом каталоге `build/less-language-tools-0.4.0.vsix`.
+Build the VSIX by following the Development section. The package is written to `build/less-language-tools-0.4.0.vsix` at the repository root.
 
-Из корня проекта:
+From the repository root, run the following command.
 
 ```powershell
 code --install-extension build/less-language-tools-0.4.0.vsix
 ```
 
-Или `Ctrl+Shift+P` → **Extensions: Install from VSIX…**. После установки открой `.les`; язык в правом нижнем углу — **Less (Programming Language)**. При необходимости выполни **Developer: Reload Window**.
+You can also run **Extensions: Install from VSIX…** from the Command Palette (`Ctrl+Shift+P`). Open a `.les` file and look for **Less (Programming Language)** in the status bar. Run **Developer: Reload Window** if needed.
 
-Для файлов `.less` выбери этот язык вручную либо добавь в настройки нужного проекта:
+For `.less` files, select the language manually or add this association to your project settings.
 
 ```json
 {
@@ -24,37 +24,37 @@ code --install-extension build/less-language-tools-0.4.0.vsix
 }
 ```
 
-По умолчанию регистрируется только `.les`, так что существующая ассоциация `.less` со стилями сохраняется.
+The extension associates `.les` and `.lss` by default. Files for the Less stylesheet language keep their existing `.less` association.
 
-## Игровые модули и корутины
+## Game modules and coroutines
 
-В комплект включены `std.math`, `std.random`, `std.time`, `std.task`, `std.event`, `std.window`, `std.io`, `std.http`, `std.system`, `std.streams`, `std.list`, `std.collections`, `std.pool`, `std.ecs`, `std.sequence`, `std.range`, `std.color`, `std.cframe` и `std.game`. Нативные модули требуют соответствующей версии `lessc` и его runtime-заголовков.
+The extension bundles `std.math`, `std.random`, `std.time`, `std.task`, `std.event`, `std.window`, `std.io`, `std.http`, `std.system`, `std.streams`, `std.list`, `std.collections`, `std.pool`, `std.ecs`, `std.sequence`, `std.range`, `std.color`, `std.cframe`, and `std.game`. Native modules require a compatible `lessc` and its runtime headers.
 
-Подсветка поддерживает `async/await`, `defer`, `test` и `delegate`; тестовые блоки индексируются как области функций. Полная семантика новых конструкций поступает от компилятора. Синтаксический резервный анализ пока не разворачивает методы `delegate`.
+Syntax highlighting supports `async`, `await`, `defer`, `test`, and `delegate`. Test blocks are indexed as function scopes. Semantic information comes from the compiler. The fallback parser does not expand delegated methods.
 
-## Возможности
+## Features
 
-- Контекстные подсказки для переменных, параметров, типов, полей, методов, импортов и стандартной библиотеки.
-- Алиасы `export type Vec2f = Vector2<float>;`: специализированные поля, hover, Outline и переход к объявлению. `std.memory`: выделение/освобождение, конструирование/разрушение и сигнатуры аргументов конструктора от компилятора.
-- Подстановка generic-параметров: `Array<int>.push(int value)`, тип элемента после `array[index]`, вывод типов `var`, результатов функций и цепочек `this`.
-- Перегрузки и значения параметров по умолчанию; сигнатуры при `(` и `,`.
-- Подсказки `std.array`, `std.text`, `std.unicode`, `std.console`, `std.vector`, `std.memory` по исходникам. В открытом проекте используется его `library`, вне проекта доступен комплект модулей внутри расширения.
-- Auto import экспортированных типов/функций и строковых расширений; при выборе `split` также подсказывается импорт типа `Array`.
-- Hover с сигнатурами и комментариями `#` перед объявлением.
-- F12 — определение; Shift+F12 — ссылки; подсветка употреблений под курсором.
-- F2 — переименование локальных переменных и параметров с проверкой конфликтов имён.
-- Outline, поиск символов рабочей области, сворачивание блоков, семантическая подсветка.
-- Inlay hints для выводимых типов и имён аргументов.
-- TextMate-подсветка, скобки, комментарии, отступы и сниппеты.
-- Семантический анализ несохранённого текста через компилятор: типы, определения, выбранные перегрузки и ошибки при вводе. Полные диагностики `lessc --check` при сохранении.
-- Для необработанных ошибок `Ctrl+.` предлагает добавить `catch` с заглушкой или расширить сигнатуру `throws`.
-- Команды проверки, сборки и перезапуска сервера; задачи типа `less`.
+- Context-aware completion for variables, parameters, types, fields, methods, imports, and standard library APIs.
+- Specialized members, hover, Outline, and go to definition for type aliases such as `export type Vec2f = Vector2<float>;`. `std.memory` provides allocation, deallocation, construction, and destruction with compiler-provided constructor signatures.
+- Generic substitution in signatures such as `Array<int>.push(int value)`, element types for `array[index]`, and inference for `var`, results, and `this` method chains.
+- Overloads and default parameters, with signature help at `(` and `,`.
+- Source-based completion for `std.array`, `std.text`, `std.unicode`, `std.console`, `std.vector`, and `std.memory`. The server uses the project library when available and the bundled library outside a project.
+- Automatic imports for exported types, functions, and string extensions. Selecting `split` also suggests importing `Array`.
+- Hover information with signatures and preceding `#` comments.
+- F12 for definition, Shift+F12 for references, and highlighting of symbol occurrences.
+- F2 to rename local variables and parameters with conflict checks.
+- Outline, workspace symbol search, block folding, and semantic highlighting.
+- Inlay hints for inferred types and argument names.
+- TextMate highlighting, bracket matching, comments, indentation, and snippets.
+- Compiler analysis of unsaved text, including types, definitions, chosen overloads, and diagnostics. A full `lessc --check` runs on save.
+- Quick Fix (`Ctrl+.`) for unhandled errors, including adding a `catch` stub or extending a `throws` signature.
+- Commands to check or build files and restart the server, plus support for `less` tasks.
 
-`Ctrl+Space` вызывает подсказки, `Ctrl+Shift+Space` — сигнатуры. Вызовы функций вставляются со snippet-полями: переходи между аргументами клавишей Tab.
+Use `Ctrl+Space` for completion and `Ctrl+Shift+Space` for signature help. Use Tab to move among arguments in inserted calls.
 
-## Настройки
+## Settings
 
-В репозитории Less компилятор автоматически ищется в `build/lessc.exe` и `cmake-build-debug/lessc.exe`; затем используется PATH. Для другого проекта укажи путь к нему:
+The extension checks `build/lessc.exe` and `cmake-build-debug/lessc.exe`, then `PATH`. Set the compiler path explicitly for another project.
 
 ```json
 {
@@ -69,11 +69,11 @@ code --install-extension build/less-language-tools-0.4.0.vsix
 }
 ```
 
-`backendPath` необязателен, если `g++` уже доступен в окружении VS Code. Компилятору нужна его папка `include` с runtime-заголовками. Относительные пути привязаны к папке проекта. Дополнительно индексируются `library/`, настроенные корни импортов и стандартная библиотека расширения. Папки сборки, `.git`, зависимости и символические ссылки пропускаются; размер одного индексируемого файла ограничен 1 MiB.
+`backendPath` is optional when VS Code can find `g++`. Keep the compiler's `include` directory with its runtime headers. Relative paths resolve against the project directory. The index covers `library/`, configured import roots, and the bundled library. It skips build directories, `.git`, dependencies, and symlinks, and limits indexed files to 1 MiB each.
 
-Анализ компилятором и сборка доступны в доверенной рабочей области. Для живых подсказок нужен `lessc` с поддержкой `--analyze-json --source-stdin`: текущий буфер передаётся через stdin, импорты читаются с диска. Версии документа и хэши зависимостей защищают от устаревших результатов; изменённый импорт нужно сохранить. В Restricted Mode остаются подсказки, навигация и локальный разбор текста. Компилятор получает аргументы отдельным массивом, без shell-команды. Подробнее: `docs/semantic-analysis.md` в репозитории компилятора.
+Compiler analysis and builds require a trusted workspace. Live analysis uses `lessc --analyze-json --source-stdin`. The server sends the open buffer on standard input and the compiler reads imports from disk. Document versions and dependency hashes reject stale results. Save imported files before analyzing dependents. Restricted Mode supports completion, navigation, and local parsing. The server passes arguments directly without a shell. See `docs/semantic-analysis.md` in the compiler repository.
 
-Сохранение запускает проверку без выполнения программы. **Less: Build Current File** собирает текущий файл в `build/<имя>.exe`, также без запуска. Сборка предварительно сохраняет текущий буфер.
+Saving runs a check. **Less: Build Current File** saves the active buffer and builds `build/<name>.exe` without running it.
 
 ```json
 {
@@ -89,26 +89,26 @@ code --install-extension build/less-language-tools-0.4.0.vsix
 }
 ```
 
-Команды палитры:
+Command Palette entries
 
-- **Less: Check Current File** — ручная проверка сохранённого файла.
-- **Less: Build Current File** — сборка.
-- **Less: Restart Language Server** — перезапуск и переиндексация.
-- **Less: Show Language Server Output** — журнал, в том числе ошибки поиска компилятора и таймауты.
+- **Less: Check Current File** checks the saved file.
+- **Less: Build Current File** builds the current file.
+- **Less: Restart Language Server** restarts the server and reindexes the workspace.
+- **Less: Show Language Server Output** opens the log, including compiler discovery errors and timeouts.
 
-## Границы анализа
+## Analysis limits
 
-Сервер использует привязки и типы компилятора, включая результаты перегрузок операторов и подстановку generic-параметров выбранных вызовов. Терпимый парсер и приближённый вывод остаются резервным источником для незавершённого текста, недоступного компилятора и зависимых generic-выражений. Полные проверки владения и часть правил backend требуют `--check`. В незавершённом вызове сигнатура может быть предположительной. Интерполяция подсвечивается, но подсказки внутри строковых `{...}` пока не вычисляются.
+The server uses compiler bindings and types, including operator overloads and inferred generic arguments. A tolerant parser and approximate inference cover incomplete source, an unavailable compiler, and dependent generic expressions. Full ownership checks and some backend rules require `--check`. Signatures for incomplete calls can be provisional. The editor highlights interpolation, with completion inside `{...}` still unavailable.
 
-Переименование ограничено локальными переменными и параметрами: сервер не выполняет небезопасное массовое переименование публичных API и перегрузок по приближённым данным. Для ошибок типов и владения ориентируйся на диагностики `lessc`. Полного форматтера и отладчика в этом расширении пока нет.
+Rename is limited to local variables and parameters. Refer to `lessc` diagnostics for type and ownership errors. A full formatter and debugger are outside the extension's current scope.
 
-Расширение не отправляет исходники в облако и не требует интернет-сервиса для подсказок.
+Completion and navigation run locally and require no cloud service.
 
-## Разработка
+## Development
 
-Исходники — `src/`, тесты — `test/`, грамматика — `syntaxes/`, сниппеты — `snippets/`. Сборка обновляет комплект стандартной библиотеки из `library/std` репозитория.
+Source is in `src/`, tests in `test/`, the grammar in `syntaxes/`, and snippets in `snippets/`. Building refreshes the bundled library from `library/std`.
 
-Проверенная среда разработки: Node.js 24 и pnpm 11. Для использования готового VSIX отдельный Node.js не нужен.
+Development is tested with Node.js 24 and pnpm 11. An installed VSIX uses the runtime supplied by VS Code.
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -117,8 +117,8 @@ pnpm test
 pnpm run package
 ```
 
-Для npm: `npm install`, `npm run build`, `npm test`, `npm run package`. Для редактирования исходников можно открыть эту папку и запустить конфигурацию **Less Extension** через F5.
+With npm, run `npm install`, `npm run build`, `npm test`, and `npm run package`. To debug the extension, open this directory and run **Less Extension** with F5.
 
-Модульные тесты проверяют области видимости, generics, приватные члены, цепочки, перегрузки, auto import, Unicode-позиции и безопасный запуск проверок. Отдельный тест запускает настоящий stdio LSP. `test/extension-host.cjs` проверяет провайдеры в самом VS Code, быстрые исправления и реальные ошибки `lessc` при сохранении. Его фикстура должна содержать `main.les` и настройки компилятора.
+Unit tests cover scope, generics, private members, call chains, overloads, automatic imports, Unicode positions, and safe compiler invocation. A separate test runs the language server over standard I/O. `test/extension-host.cjs` checks providers, quick fixes, and real `lessc` diagnostics on save. Its fixture needs `main.les` and compiler settings.
 
-Архитектурные справочники: [Language Server Extension Guide](https://code.visualstudio.com/api/language-extensions/language-server-extension-guide), [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/). Лицензии включённых сторонних библиотек находятся в `THIRD_PARTY_NOTICES.txt`.
+See the [Language Server Extension Guide](https://code.visualstudio.com/api/language-extensions/language-server-extension-guide) and [LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/). Bundled third-party licenses are in `THIRD_PARTY_NOTICES.txt`.

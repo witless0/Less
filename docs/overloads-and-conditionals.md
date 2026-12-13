@@ -1,8 +1,8 @@
-# Перегрузки и тернарное выражение
+# Overloads and conditional expressions
 
-## Функции и методы
+## Functions and methods
 
-Можно объявлять функции с одинаковым именем и разными параметрами:
+Declare functions with the same name and different parameter types.
 
 ```less
 int size(int value) { return value; }
@@ -13,33 +13,33 @@ int main() {
 }
 ```
 
-Это действует также для методов, static-методов, generic-функций и методов расширения. Для вызовов с известными типами компилятор Less выбирает сигнатуру до генерации нативного кода. Выбранная сигнатура определяет тип результата, заимствование/копирование аргументов и обработку `throws`. При полном списке аргументов вызов привязывается к выбранной сигнатуре через типизированный указатель на функцию или метод; virtual dispatch сохраняется.
+Overloading applies to methods, static methods, generic functions, and extensions. For known types, Less selects a signature before native code generation. The selected signature determines the return type, parameter ownership or borrowing, and `throws` handling. A call with a complete argument list binds through a typed function or method pointer and preserves virtual dispatch.
 
-Сначала проверяются число аргументов, параметры по умолчанию, явно заданные generic-типы и возможность привязки ссылок. Затем сравниваются преобразования каждого аргумента:
+The compiler first checks arity, defaults, explicit generic arguments, and reference binding. It then ranks each argument conversion.
 
-1. Точное совпадение типа.
-2. Числовое promotion: небольшое целое в `int`, `float` в `double`; добавление const у указателя. Для классов учитывается расстояние до базового типа.
-3. Остальные неявные числовые преобразования, привязка `null` и значения к nullable.
+1. Exact type match.
+2. Numeric promotion, such as a small integer to `int` or `float` to `double`, or adding const to a pointer. Class conversions also consider distance to the base type.
+3. Other implicit numeric conversions and binding `null` or a value to a nullable type.
 
-Кандидат должен быть не хуже другого по всем аргументам и лучше хотя бы по одному. При равенстве предпочитается изменяемая ссылка перед const-ссылкой, если подходят обе, затем обычная функция перед generic-функцией. Среди простых generic-шаблонов более конкретный параметр вроде `T[]` предпочитается `T`. У изменяемого объекта обычный метод предпочитается const-методу с теми же параметрами. Неявные пользовательские `operator as` не участвуют: используйте явный `as`.
+A candidate wins if it is at least as good for every argument and better for at least one. On ties, mutable references win over const references where both bind, followed by non-generic functions over generic ones. A more specific generic shape such as `T[]` wins over bare `T`. A mutable receiver prefers a matching non-const method. User-defined conversions require explicit `as` and do not participate implicitly.
 
-Если единственного лучшего кандидата нет, Less сообщает `ambiguous call` и перечисляет сигнатуры. Если ни один не подходит — `no matching overload`. При равнозначных сигнатурах параметры по умолчанию не дают преимущества:
+The compiler reports `ambiguous call` and lists signatures when no candidate wins. It reports `no matching overload` if none are viable. Defaults do not break ties.
 
 ```less
 int pick(int x) { return x; }
 int pick(int x, int y = 1) { return x + y; }
-# pick(7) — неоднозначный вызов
+# pick(7) is ambiguous.
 ```
 
-Перегрузки не могут различаться только возвращаемым типом, `throws`, именами параметров или значениями по умолчанию. Совпадающие встроенные типы вроде `int` и `i32` считаются одной сигнатурой. `extern "C"` не поддерживает перегрузки. После параметра со значением по умолчанию все следующие параметры тоже должны иметь значения по умолчанию.
+Overloads cannot differ only in return type, `throws`, parameter names, or defaults. Equivalent built-in types such as `int` and `i32` count as the same type. `extern "C"` cannot be overloaded. Once a parameter has a default, all following parameters must have defaults.
 
-Поиск свободных функций учитывает текущий модуль и импортированные exports, включая обращения через имя модуля. Локальное объявление с таким именем скрывает импортированный набор. В классах набор методов дочернего класса скрывает одноимённый набор базового класса, как в текущей объектной модели backend.
+Free function lookup considers the current module and imported exports, including qualified calls. Local declarations hide imported overload sets of the same name. Derived declarations hide same-named base overloads under the current object model.
 
-Зависимые вызовы внутри generic-тел, для которых типы ещё неизвестны, могут разрешаться при инстанцировании в C++ backend. Контекстные списки и кортежи не используются для сложного вывода generic-типов. Анализ времени жизни ссылок остаётся частичным.
+Dependent calls in generic bodies may be resolved at C++ instantiation. Contextual initializer lists and tuples do not support complex generic deduction. Lifetime checks for references remain partial.
 
-## Вывод типов generic-функций
+## Generic function inference
 
-Параметры типа объявляются после имени функции. При вызове компилятор выводит их из переданных аргументов. Тип можно указать явно, чтобы выбрать конкретную специализацию.
+Declare type parameters after the function name. At a call, the compiler infers them from arguments unless you specify the specialization explicitly.
 
 ```less
 T createView<T>(T original) {
@@ -53,7 +53,7 @@ int main() {
 }
 ```
 
-Для функции, которая возвращает ссылку на исходный объект, укажите ссылку в параметре и возвращаемом типе.
+To return a reference to the original object, use reference types for the parameter and result.
 
 ```less
 const T& createView<T>(const T& original) {
@@ -61,13 +61,13 @@ const T& createView<T>(const T& original) {
 }
 ```
 
-## Операторы
+## Operators
 
-`operator()(…)` позволяет вызывать объект как функцию. `operator[](…)` принимает аргументы внутри скобок, в том числе несколько индексов, как в `matrix[x, y]`. Результат типа `T&` позволяет присваивать через такой оператор или обычный метод, например `matrix.get(x, y) = value`.
+`operator()(…)` makes an object callable. `operator[](…)` accepts one or more indices, as in `matrix[x, y]`. A mutable `T&` result allows assignment through the operator or a regular method, for example `matrix.get(x, y) = value`.
 
-Работают унарные `+`, `-`, `!`, `~`, двоичные арифметические и побитовые операции, сравнения, сдвиги, присваивание и составные присваивания. Перегрузка учитывает типы операндов и `const` получателя. `&&`, `||`, `??` и срезы сохраняют встроенные правила вычисления.
+Supported operators include unary `+`, `-`, `!`, `~`, binary arithmetic and bitwise operators, comparisons, shifts, assignment, and compound assignment. Overloading accounts for operand types and receiver constness. `&&`, `||`, `??`, and slicing retain built-in evaluation rules.
 
-Перегруженный оператор может объявить одну ошибку через `throws E` или несколько через `throws (E, F)`. У `const`-метода `throws` идёт после `const`. В месте использования действуют правила обычного вызова с ошибками.
+An overloaded operator can declare `throws E` or `throws (E, F)`. On a `const` method, `throws` follows `const`. Operator calls follow the usual typed-error rules.
 
 ```less
 exception OutOfRange { int index; };
@@ -91,27 +91,27 @@ int main() {
 }
 ```
 
-`operator ()` использует те же правила, что вызов функции. Для преобразования с ошибкой объявите `Target operator as() throws E` и вызовите через явное `value as Target`. Для интерполяции сначала выполните преобразование в отдельной инструкции.
+`operator ()` follows function-call rules. For a throwing conversion, declare `Target operator as() throws E` and call it with explicit `value as Target`. Perform the conversion in a separate statement before interpolating it.
 
-## Тернарное выражение
+## Conditional expression
 
 ```less
-string message = count > 0 ? "Есть элементы" : "Пусто";
+string message = count > 0 ? "Items available" : "Empty";
 int maximum = a > b ? a : b;
 int category = n < 0 ? -1 : n == 0 ? 0 : 1;
 ```
 
-Синтаксис: `условие ? выражение_если_да : выражение_если_нет`. Условие выполняется один раз; выполняется только выбранная ветка. Это относится и к веткам с `throws`, и к побочным эффектам. Вложенные тернарные выражения связываются справа. Приоритет ниже `??` и логических операторов, выше присваивания; в ветках допускаются присваивания.
+Write `condition ? value_if_true : value_if_false`. The condition is evaluated once and only the selected branch runs, including any effects or throwing calls. Nested conditional expressions associate to the right. The operator binds below `??` and logical operators and above assignment. The branches can contain assignments.
 
-Ветки должны иметь совместимые типы: одинаковый тип, совместимые числовые типы или значение вместе с `null`. Числа получают общий арифметический тип. Сочетание значения с `null` возвращает nullable. Проверка на `null` уточняет тип внутри выбранной ветки:
+Branches need identical types, compatible numeric types, or a value and `null`. Numeric branches use a common arithmetic type. Pairing a value with `null` yields a nullable result. A null check narrows the selected branch.
 
 ```less
 int value = object != null ? object.value : 0;
 ```
 
-При передаче владения через тернарное выражение анализ перемещений консервативно считает перемещёнными значения из обеих веток. Сохранённая условная ссылка пока должна заимствовать одного владельца в обеих ветках; для выбора разных владельцев используйте явные ветвления в пределах нужной области жизни.
+Move analysis conservatively counts owners from either branch as moved. A retained conditional borrow must have the same owner in both branches. To borrow from different owners, use explicit branches that keep each borrow in its own lifetime.
 
-Для `?.` сначала сделайте явную проверку на `null`, если выбранный метод возвращает ссылку/`void`, имеет `throws` или его аргумент содержит throwing-вызов. Это ограничение текущего lowering безопасной навигации.
+Check for `null` explicitly before calling a method that returns a reference or `void`, uses `throws`, or takes an argument containing a throwing call. These cases are currently unsupported with `?.`.
 
-Рабочий пример: [examples/overloads.les](../examples/overloads.les).
+See [examples/overloads.les](../examples/overloads.les) for the runnable example.
 

@@ -1,6 +1,6 @@
 # `std.array`: `Array<T>`
 
-`Array<T>` — библиотечный класс на Less поверх встроенного динамического массива `T[]`. Он хранит один приватный `T[]`, использует его память и правила владения. `T[]` и фиксированные `T[N]` остаются доступны самостоятельно.
+`Array<T>` is a Less library class wrapping one private built-in dynamic array `T[]`. It uses the underlying array's allocation and ownership rules. Built-in `T[]` and fixed `T[N]` remain available independently.
 
 ```less
 import std.array;
@@ -17,33 +17,33 @@ int main() {
 }
 ```
 
-## Операции
+## Operations
 
-| Вызов | Результат и действие |
+| Operation | Effect and result |
 | --- | --- |
-| `size()`, `length()` | Количество элементов, `usize` |
-| `capacity()` | Выделенная вместимость, `usize` |
-| `isEmpty()` | `true`, если элементов нет |
-| `reserve(n)` | Вместимость не меньше `n`; количество элементов не меняется |
-| `resize(n)` | Изменяет размер; новые элементы получают значения по умолчанию |
-| `push(value)` | Добавляет элемент в конец |
-| `insert(index, value)` | Вставляет перед указанной позицией; `index == size()` допустим |
-| `pop()` | Удаляет и возвращает последний элемент как `T` |
-| `removeAt(index)` | Удаляет элемент со сдвигом последующих |
-| `clear()` | Уничтожает элементы, сохраняет выделенную вместимость |
-| `setAt(index, value)` | Заменяет существующий элемент |
-| `at(index)`, `[index]` | Возвращает ссылку на элемент; у const-контейнера она неизменяемая |
-| `values()` | Возвращает срез элементов; у const-контейнера срез неизменяемый |
+| `size()`, `length()` | Number of elements, `usize` |
+| `capacity()` | Allocated capacity as `usize` |
+| `isEmpty()` | `true` if there are no elements |
+| `reserve(n)` | Ensures capacity of at least `n` and preserves the size |
+| `resize(n)` | Changes the size and default-initializes new elements |
+| `push(value)` | Appends an element |
+| `insert(index, value)` | Inserts before `index`. An index equal to the size appends |
+| `pop()` | Removes and returns the last element as `T` |
+| `removeAt(index)` | Removes an element and shifts subsequent elements |
+| `clear()` | Destroys all elements and retains allocated capacity |
+| `setAt(index, value)` | Replaces an existing element |
+| `at(index)`, `[index]` | Borrows an element. A const array gives a read-only reference |
+| `values()` | Borrows a slice of the elements. A const array gives a read-only slice |
 
-`reserve`, `resize`, `push`, `insert`, `removeAt`, `clear` и `setAt` возвращают `this`, поэтому их можно объединять в цепочки. `pop()` возвращает элемент, а не контейнер.
+`reserve`, `resize`, `push`, `insert`, `removeAt`, `clear`, and `setAt` return `this` and can be chained. `pop()` returns the removed element.
 
-Ошибочный индекс и `pop()` пустого массива завершают программу диагностикой `Less runtime error` с кодом 70, как у встроенных массивов. Методы не возвращают nullable и не объявляют `throws`.
+An invalid index or `pop()` on an empty array reports a `Less runtime error` and exits with code 70, like a built-in array. These operations do not return nullable results or declare `throws`.
 
-`reserve` не создаёт элементы и не уменьшает уже выделенную вместимость. Для `resize` тип `T` должен допускать создание значения по умолчанию. В частности, класс элемента должен иметь доступный конструктор без аргументов. Если его нет, используйте `clear`, `removeAt` и `pop` для уменьшения массива.
+`reserve` preserves element count and does not shrink capacity. `resize` requires a default-constructible `T`, including an accessible zero-argument constructor for class elements. Use `clear`, `removeAt`, or `pop` to shrink arrays of other element types.
 
-## Владение и ссылки
+## Ownership and borrowing
 
-Объекты классов перемещаются в массив, а строки и обычные копируемые структуры передаются в `push`/`insert` по значению:
+Insertion moves class owners into the array. Strings and ordinary copyable struct values are passed to `push` and `insert` by value.
 
 ```less
 class Item {
@@ -54,17 +54,17 @@ class Item {
 int main() {
     Array<Item> items;
     Item item(7);
-    items.push(item); # владение item переместилось
-    var removed = items.pop(); # владение перешло к removed
+    items.push(item); # possession of the item moved
+    var removed = items.pop(); # Ownership moved to removed
     return removed.value;
 }
 ```
 
-`removeAt`, `clear`, уменьшение размера и уничтожение массива освобождают удалённые объекты. `pop` передаёт владение вызывающему коду. Перемещение элемента класса через `items[index]` запрещено: используйте `pop` для извлечения последнего элемента.
+`removeAt`, `clear`, shrinking, and array destruction release removed objects. `pop` transfers ownership to the caller. Use `pop` to take a class owner out of the last slot. Indexing returns a borrow.
 
-`var ref = items.at(index)` и `var ref = items[index]` сохраняют ссылку, поскольку эти операции возвращают `&T`. Это не новый владелец. Через ссылку можно изменять значение или поля элемента. Для копии простого значения укажите тип явно, например `int copy = numbers[0];`.
+`var ref = items.at(index)` and `var ref = items[index]` keep a borrowed `&T`. A mutable borrow lets you change the element or its fields. For a copy of a simple value, write an explicit type, such as `int copy = numbers[0];`.
 
-Пока существуют отслеживаемые ссылки или срезы элементов, компилятор консервативно запрещает операции изменения хранилища: добавление, вставку, удаление, очистку, резервирование, изменение размера и `setAt`. Это распространяется на вызовы через алиас контейнера и на изменение структуры массива внутри его `for`. Замена элемента класса при живой ссылке тоже отклоняется. Ссылка на сам контейнер не запрещает такие операции, если ссылок на его элементы нет.
+A tracked reference or slice of elements prevents storage-changing operations, including insertion, removal, clear, reserve, resize, and `setAt`. This also applies to calls through container aliases and structural mutations during iteration. Replacing a borrowed class element is rejected. A borrow of the container itself does not prevent mutation when there are no live element borrows.
 
 ```less
 Array<int> numbers;
@@ -72,17 +72,17 @@ numbers.push(1);
 {
     var ref = numbers.at(0);
     ref = 7;
-    # numbers.push(9); запрещено, пока ref в этой области видимости
+    # numbers.push(9); is invalid while ref is in scope.
 }
-numbers.push(9); # теперь разрешено
+numbers.push(9); # now permitted
 ```
 
-Проверки дополняют существующий частичный анализ времени жизни. Они не заменяют полный borrow checker, особенно для ссылок, сохранённых в пользовательских полях, и скрытых мутаций через другие функции. Ссылку/срез временного `Array` сохранять нельзя; перед обходом временного контейнера сначала сохраните его в локальную переменную.
+The checks cover part of lifetime analysis. References in user fields and mutations hidden behind calls remain limited. Bind a temporary `Array` to a local variable before retaining a view or iterating over it.
 
-## Обход и параметры функций
+## Iteration and parameters
 
 ```less
-int sum(Array<int> numbers) { # неизменяемое заимствование контейнера
+int sum(Array<int> numbers) { # Read-only borrow.
     int result = 0;
     for (index, value) in numbers {
         result += value;
@@ -90,11 +90,11 @@ int sum(Array<int> numbers) { # неизменяемое заимствован�
     return result;
 }
 
-void append(&Array<int> numbers) { # изменяемое заимствование
+void append(&Array<int> numbers) { # Mutable borrow.
     numbers.push(42);
 }
 ```
 
-Обход использует `values()` без копии массива; переменная элемента заимствует текущий элемент. Тип `bool` хранится как обычные непрерывные `bool`, поэтому индексация, ссылки и срезы поддерживаются и для `Array<bool>`. Допустимы вложенные обёртки вроде `Array<Array<int>>`.
+Iteration borrows each element through `values()` without copying the array. `Array<bool>` stores ordinary contiguous bool values and supports indexing, references, and slices. Nested wrappers such as `Array<Array<int>>` also work.
 
-Рабочий пример с консолью: [examples/array.les](../examples/array.les).
+See [examples/array.les](../examples/array.les) for a runnable console example.

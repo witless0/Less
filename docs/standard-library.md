@@ -1,36 +1,36 @@
-# Стандартная библиотека на Less
+# The standard library
 
-Модули `library/std` можно заменить своей библиотекой. Компилятор определяет привязки к runtime по объявлениям `extern`, а проверки заимствования по контрактам в исходниках.
+You can replace the modules in `library/std` with your own library. The compiler resolves runtime bindings from `extern` declarations and checks borrowing against contracts in the source.
 
-- `void register<F>(escapes F callback)` объявляет, что колбэк может пережить вызов. Объявление проверяет известные захваты локальных значений. Для собственного состояния используй `new`-захваты. Если обёртка передаёт параметр такой функции, она тоже объявляет `escapes`.
-- `void clear() invalidates(Storage)` объявляет изменение хранилищ данного типа, включая конкретные варианты generic-типа. Компилятор проверяет активные заимствования локальных хранилищ в месте вызова. `std.ecs` использует этот контракт для удаления сущности и применения очереди команд.
+- `void register<F>(escapes F callback)` declares that the callback may outlive the call. The compiler checks known captures of local values. Use `new` captures to own state. A wrapper that passes its parameter to this function also declares it `escapes`.
+- `void clear() invalidates(Storage)` declares that the call may mutate storage of this type, including concrete generic specializations. The compiler checks live local storage borrows at the call site. `std.ecs` uses this contract for entity deletion and command queues.
 
-## Что находится в исходниках Less
+## Implemented in Less
 
-| Область | Реализация |
+| Area | Implementation |
 | --- | --- |
-| math | clamp, устойчивый lerp, smoothstep, inverseLerp, moveTowards, преобразование углов, проверки чисел; обёртки над libm |
-| random | SplitMix64, равномерные double, целые с rejection sampling, Box–Muller, Fisher–Yates |
-| list | Двусвязные узлы, выделение/освобождение, вставка, удаление, глубокое копирование и последовательный курсор |
-| collections | Кольцевой deque, stack/queue, бинарная max-heap, open-addressing hash map/set, отсортированные map/set, bitset, ring buffer, sparse set |
-| hash | FNV-1a; runtime предоставляет только представление байтов ключа |
-| pool | Слоты, свободные индексы, проверка владельца и поколения, освобождение значений |
-| event | Список подписок, виртуальные callback-адаптеры, once, disconnect, вложенная рассылка и отложенная очистка |
-| ecs | Реестр миров, поколения сущностей, хранилища компонентов, уведомление об удалении и снимки обхода |
-| range / sequence | Ленивые диапазоны и eager-преобразования, включая владеющие элементы |
-| time | Stopwatch, FrameClock и проверка аргументов sleep |
-| streams / io | MemoryStream, чтение строк, накопление файловых данных, ограничения размера и результаты операций |
-| http | Ответы, ограниченное чтение, get/post и async-обёртка с владеющей фоновой работой |
-| window / system | Публичные обёртки над операциями платформы |
-| task | Владеющая оболочка Task, публичные методы, delay/yieldNow, poll/run/start |
-| testing | Проверки и сообщения об ошибках тестов |
-| memory | Выравнивание, заголовок выделения, проверки размеров, выделение/освобождение и явное копирование |
+| math | clamp, stable lerp, smoothstep, inverseLerp, moveTowards, angle conversion, numeric checks, and libm wrappers |
+| random | SplitMix64, uniform double, integer with rejection sampling, Box-Muller, Fisher-Yates |
+| list | Doubly linked nodes, allocation and cleanup, insertion and removal, deep copy, and an iteration cursor |
+| collections | Circular deque, stack, queue, binary max-heap, open-addressed hash map and set, sorted map and set, bitset, ring buffer, and sparse set |
+| hash | FNV-1a; runtime provides only representation of key bytes |
+| pool | Slots, free indices, owner and generation checks, and value cleanup |
+| event | Subscriber list, virtual callback adapters, one-shot subscriptions, disconnection, reentrant dispatch, and deferred cleanup |
+| ecs | World registry, entity generations, component stores, removal notifications, and iteration snapshots |
+| range / sequence | Lazy ranges and eager transformations, including owned elements |
+| time | Stopwatch, FrameClock, and argument validation for sleep |
+| streams / io | MemoryStream, line reading, file data accumulation, size limits, and I/O results |
+| http | Responses, bounded reads, get/post, and async wrappers with owned background state |
+| window / system | Public wrappers over platform operations |
+| task | Owned Task wrapper, public methods, delay/yieldNow, and poll/run/start |
+| testing | Assertions and reporting for built-in tests |
+| memory | Alignment, allocation headers, size checks, allocation and release, and explicit copying |
 
-Ранее написанные на Less array, text, unicode, console, vector, cframe, color и game сохраняются. Общие UTF-8 примитивы находятся в std.internal.utf8, а упакованные таблицы регистра Unicode 17.0 — в std.internal.unicode_case; оба модуля также реализованы на Less.
+The array, text, unicode, console, vector, cframe, color, and game modules are also written in Less. `std.internal.utf8` provides shared UTF-8 primitives, and `std.internal.unicode_case` provides packed Unicode 17.0 case tables.
 
-## Явная граница с платформой
+## Platform bindings
 
-Любой модуль может явно объявить доступ к поставляемым с компилятором примитивам. Поддерживаются `extern "runtime.core"`, `"runtime.numeric"`, `"runtime.platform"`, `"runtime.coroutines"`, `"runtime.console"`, `"runtime.text"` и `"runtime.memory"`. Для нативных функций и методов адаптеров в `std` используется префикс `___`. Компилятор принимает и двухсимвольный префикс `__` в существующих объявлениях. `Task<T>` является типом языка с методами `ready`, `start`, `get` и `cancel` и доступен без импорта. Публичные API стандартной библиотеки используют обычные имена, например `console.writeLine()` и `task.poll()`.
+Any module can declare access to compiler-supplied primitives through `extern "runtime.core"`, `"runtime.numeric"`, `"runtime.platform"`, `"runtime.coroutines"`, `"runtime.console"`, `"runtime.text"`, or `"runtime.memory"`. Native adapters in `std` use the `___` prefix. Existing declarations using `__` remain accepted. `Task<T>` is a built-in type with `ready`, `start`, `get`, and `cancel` methods. Public APIs use ordinary names such as `console.writeLine()` and `task.poll()`.
 
 ```less
 extern "runtime.coroutines" {
@@ -43,44 +43,44 @@ async int main() {
 }
 ```
 
-Такой файл можно собрать без каталога `library`. Для нативной сборки остаются нужны заголовки runtime из SDK и системный toolchain. Для произвольных внешних библиотек действует обычное `extern "C"`. В нём `as` указывает точное имя символа внешней библиотеки.
+This example builds without the `library` directory. Native builds still require the SDK's runtime headers and the system toolchain. Use `extern "C"` for other native libraries. `as` specifies the exact external symbol name.
 
-На этой границе остаются:
+The runtime boundary covers these operations.
 
-- сырой запрос и освобождение памяти, операции над представлением значений;
-- часы, ожидание, источник seed и идентификаторов;
-- проверенные функции libm: sin, sqrt, exp и другие;
-- системные файлы, каталоги, окружение, процессы, окна, GDI, ввод и WinHTTP handles;
-- запуск системного потока с владеющей closure;
-- coroutine frame, promise, suspension/resumption и очередь runtime-планировщика.
+- Raw memory allocation and release, and operations on value representations.
+- Clocks, sleeping, entropy sources, and identifiers.
+- libm functions such as sin, sqrt, and exp.
+- System files, directories, environment, processes, windows, GDI, input, and WinHTTP handles.
+- Starting a system thread with an owning closure.
+- Coroutine frames, promises, suspension and resumption, and the scheduler queue.
 
-Встроенные string, T[], nullable, ABI и деструкторы также обслуживаются backend. Это основа выполнения языка. Перенос std не означает, что компилятор или Windows API были переписаны на Less.
+The backend also implements built-in strings, `T[]`, nullable values, native ABI details, and destructor calls. These are the primitives on which the library runs.
 
-В `extern "runtime.memory"` доступны `___sizeOf<T>()`, `___alignmentOf<T>()`, `___construct<T>(storage, ...)` и `___destroy<T>(pointer, count)`. Они работают с layout и временем жизни произвольного `T`. В этой группе `as` задаёт имя в модуле Less, например `export usize ___sizeOf<T>() as sizeOf;`. Операции `___allocate` и `___create` используют функцию `allocateStorage<T>(usize count)` из объявляющего модуля. `___deallocate` и `___dispose` используют его `releaseStorage<T>(T* storage)`. В `std.memory` обе функции и политика выравнивания реализованы на Less.
+`extern "runtime.memory"` provides `___sizeOf<T>()`, `___alignmentOf<T>()`, `___construct<T>(storage, ...)`, and `___destroy<T>(pointer, count)` for layout and lifetime operations on `T`. In this binding group, `as` sets the Less name, as in `export usize ___sizeOf<T>() as sizeOf;`. `___allocate` and `___create` call the declaring module's `allocateStorage<T>(usize count)`. `___deallocate` and `___dispose` call `releaseStorage<T>(T* storage)`. `std.memory` implements those functions and alignment policies in Less.
 
-## Обход пользовательских коллекций
+## Iterating user-defined collections
 
-`for value in collection` использует следующие протоколы:
+`for value in collection` uses the following protocols.
 
-1. `iterate()` возвращает курсор с `hasNext()` и `next()` — подходит связным структурам.
-2. `values()` возвращает массив или срез — подходит непрерывному хранилищу.
-3. `size()` и `at(index)` — обход по индексу, включая Range.
+1. `iterate()` returns the cursor with `hasNext()` and `next()` – suitable for connected structures.
+2. `values()` returns an array or slice – suitable for continuous storage.
+3. `size()` and `at(index)` are index bypasses, including Range.
 
-Выражение коллекции вычисляется один раз. Возможен также индексированный обход с двумя переменными. `List` использует курсор, поэтому обход O(n), а не O(n²). Его курсор возвращает неизменяемое заимствование элемента; для изменения используйте at. Удаление/очистка во время обхода инвалидирует курсор.
+The collection expression is evaluated once. Indexed iteration with two variables is also available. `List` uses a cursor for O(n) traversal. The cursor borrows elements for reading. Use `at` to mutate an element. Removing or clearing elements while iterating invalidates the cursor.
 
-## Существенные изменения и ограничения
+## Compatibility and limits
 
-- Random теперь использует SplitMix64. Одинаковый seed даёт воспроизводимый битовый поток, но последовательность отличается от прежнего mt19937_64. Генератор не криптографический.
-- List стал владеющим классом; обычная передача аргументом заимствует список. Явное копирование создаёт независимые узлы.
-- Signal, ObjectPool, World и ComponentStore имеют уникальную идентичность и закрытый конструктор копирования. Их нельзя копировать через new/copy; сохраняйте одного владельца и передавайте ссылки.
-- HashMap/HashSet имеют ожидаемую O(1) стоимость поиска, вставки и удаления. Пока поддержаны числовые, bool и string ключи; протокол пользовательского хеширования ещё не введён. +0.0 и -0.0 имеют одинаковый hash. Порядок не гарантирован.
-- OrderedMap/OrderedSet используют отсортированные массивы: поиск O(log n), вставка/удаление O(n).
-- ComponentStore пока ищет сущности линейно. World проверяет поколения и немедленно уведомляет хранилища при удалении. Эти структуры и Signal не потокобезопасны.
-- Проверки времени жизни в компиляторе остаются частичными. Внутренний unsafe-код списка и событий требует того же контрактного соблюдения времени жизни, что и другая ручная память.
-- Отмена фонового HTTP Task прекращает ожидание, но начатая работа может закончиться позднее. Поток владеет своими аргументами и результатом.
-- Политика числовых крайних случаев и ABI по-прежнему зависит от документированной реализации backend.
+- Random uses SplitMix64. A seed produces a reproducible bit stream that differs from the old mt19937_64 sequence. The generator is unsuitable for cryptography.
+- List is an owning class. Ordinary parameters borrow it, and an explicit copy creates separate nodes.
+- Signal, ObjectPool, World, and ComponentStore have unique identities and private copy constructors. Keep one owner and pass borrows instead of using `new` or `copy`.
+- HashMap and HashSet have expected O(1) lookup, insertion, and removal. Numeric, bool, and string keys are supported. Custom hashing remains future work. +0.0 and -0.0 hash alike. Iteration order is unspecified.
+- OrderedMap and OrderedSet use sorted arrays with O(log n) lookup and O(n) insertion and removal.
+- World validates generation numbers and notifies component stores immediately on removal. World, ComponentStore, and Signal are designed for single-threaded use.
+- Compile-time lifetime checks remain partial. Unsafe list and event internals follow the same lifetime contracts as other manual memory operations.
+- Canceling a background HTTP task stops waiting. The worker can still finish and owns its arguments and result.
+- Numeric corner cases and ABI behavior follow the documented backend rules.
 
-## Проверки
+## Tests
 
 ```powershell
 cmake --build build
@@ -88,4 +88,4 @@ ctest --test-dir build --output-on-failure
 py -3 tests/std_source.py build/lessc.exe
 ```
 
-Набор std_source проверяет реальное выполнение алгоритмов, владение ресурсами, глубокое копирование списка, повторную рассылку событий, hash rehash/tombstones, крайние диапазоны и выравнивание памяти. Дополнительно проверяется, что сгенерированный C++ не содержит алиасов на прежние публичные реализации less_game::list/collections/event/ecs и прочие.
+The `std_source` suite exercises resource ownership, list copying, reentrant event dispatch, hash table rehashing and tombstones, extreme ranges, and memory alignment. It also checks that emitted C++ does not alias the old public `less_game` container and game-system implementations.

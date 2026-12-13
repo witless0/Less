@@ -1,8 +1,8 @@
-# Преобразования `as`
+# Explicit conversions with `as`
 
-`expression as Type` — явное преобразование. Приоритет `as` ниже арифметики: `a + b as string` преобразует сумму. Для сложных выражений можно явно ставить скобки.
+`expression as Type` performs an explicit conversion. `as` binds less tightly than arithmetic, so `a + b as string` converts the sum. Use parentheses to make grouping explicit.
 
-## Встроенное преобразование в строку
+## Built-in conversion to string
 
 ```text
 string number = 42 as string;        # "42"
@@ -15,15 +15,15 @@ byte value = 65;
 string byteNumber = value as string; # "65"
 ```
 
-Целые форматируются в десятичной системе. `bool` даёт `"true"` или `"false"`. Числа с плавающей точкой форматируются независимо от локали, с точкой и кратким представлением, позволяющим восстановить исходное значение. Отдельного шаблона точности пока нет.
+Integers are formatted in base 10. `bool` produces `"true"` or `"false"`. Floating-point formatting is locale-independent and uses a decimal point and a concise representation that round-trips. Configurable precision is currently unavailable.
 
-`char` даёт строку из одного байта, включая нулевой байт. `byte`, `u8` и `i8` дают число, а не символ. При интерполяции известного компилятору типа `char` применяется то же различие. В generic-коде backend пока не сохраняет номинальное различие `char` и его alias `u8`.
+`char` produces a one-byte string, including for a zero byte. Converting `byte`, `u8`, or `i8` prints its numeric value. Interpolation distinguishes `char` when its type is known to the compiler. Generic code in the backend may treat `char` and its `u8` alias alike.
 
-`string as string` возвращает строковое значение с теми же байтами. Nullable сначала нужно проверить; автоматической подстановки текста `"null"` нет. Массивы, кортежи, указатели и enum не получают автоматического текстового представления.
+`string as string` returns a string with the same bytes. Check for null before converting a nullable value. Arrays, tuples, pointers, and enums have no default text representation.
 
-## Оператор преобразования
+## User-defined conversion operators
 
-Тип результата задаёт тип, в который преобразуется объект. Источник — текущий объект `this`, поэтому список параметров пуст:
+The return type specifies the conversion target. The current object is the source, so the operator takes no parameters.
 
 ```text
 class Player {
@@ -39,21 +39,21 @@ string description = player as string;
 int identifier = player as int;
 ```
 
-Правила:
+The following rules apply.
 
-- Оператор объявляется в `class` или `struct`, без `static` и без параметров.
-- Тип результата должен быть конкретным типом значения; `void`, `var`, `type`, ссылки и raw pointers в качестве результата не поддерживаются.
-- Можно объявить несколько `operator as`, если их целевые типы различаются. `int` и `i32` — один целевой тип.
-- Преобразование явно вызывается через `as`. Объявление оператора не разрешает неявное присваивание `string text = player;`.
-- Объект при преобразовании не перемещается. Тело оператора получает неизменяемый `this`: менять поля нельзя. Поэтому оператор доступен и через неизменяемое заимствование параметра класса.
-- Действуют обычные правила public/private/protected. Поддерживаются наследование и virtual/override для операторов преобразования.
-- Интерполяция `$"{player}"` использует тот же `string operator as()`.
+- Declare the operator inside a `class` or `struct` with no parameters or `static` modifier.
+- The result must be a concrete value type. `void`, `var`, `type`, references, and raw pointers are invalid result types.
+- You can declare several `operator as` overloads with distinct target types. `int` and `i32` count as the same target.
+- Call the operator explicitly with `as`. Declaring it does not enable implicit assignment such as `string text = player;`.
+- Conversion borrows the object and leaves ownership in place. The operator receives a read-only `this`, so it can also be called through a read-only borrow.
+- Standard access, inheritance, and virtual override rules apply.
+- Interpolation such as `$"{player}"` uses the same `string operator as()`.
 
-Это расширение реализации относительно исходного стандарта Less 1.7. Исходный файл стандарта не изменён. Преобразование строки обратно в число здесь не добавляется.
+User-defined conversions extend the original Less 1.7 grammar. See the text library for string-to-number parsing.
 
-## Пример с консолью и динамическим массивом
+## Example with console and dynamic array
 
-Готовый пример находится в `examples/conversions.les`:
+See `examples/conversions.les` for the complete example.
 
 ```powershell
 .\build\lessc.exe examples\conversions.les -I library -o build\conversions.exe

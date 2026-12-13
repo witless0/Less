@@ -1,8 +1,8 @@
-# Игровая основа Less
+# Game development with Less
 
-Целевая платформа — Windows x64 с GCC C++20. Сейчас можно собирать небольшие 2D-игры с нативным окном, вводом, фиксированным шагом симуляции, событиями и компонентами. Это экспериментальная библиотека и компилятор: прохождение тестов не означает полной реализации стандарта или завершённой проверки безопасности памяти.
+The target platform is Windows x64 with a GCC C++20 toolchain. Less can build small 2D games with native windows, input, fixed simulation steps, events, and components. The library and compiler are experimental, with the implementation and safety limits documented separately.
 
-## Первая игра
+## First game
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -11,66 +11,66 @@ cmake --build build
 .\build\game.exe
 ```
 
-Стрелки перемещают квадрат, Escape закрывает окно. `game.exe --smoke` создаёт скрытое окно, рисует три кадра и завершает работу. Пример использует `FrameClock` с фиксированным шагом 1/60 секунды и ограничивает частоту рисования примерно 120 кадрами в секунду.
+Use the arrow keys to move the square and Escape to close the window. `game.exe --smoke` renders three frames in a hidden window and exits. The example uses `FrameClock` with a fixed step of 1/60 second and limits rendering to about 120 frames per second.
 
-Для установки компилятора вместе с заголовками, библиотекой и лицензиями:
+Install the compiler, runtime headers, library, and licenses with the following command.
 
 ```powershell
 cmake --install build --prefix build/sdk
 .\build\sdk\lessc.exe examples\game.les -o build\installed-game.exe
 ```
 
-Установленный компилятор автоматически ищет std в соседней папке `library`. Пользовательские пути `-I` имеют приоритет перед этим комплектом.
+The installed compiler looks for the standard library in the adjacent `library` directory. Explicit `-I` paths take precedence.
 
-## Модули
+## Modules
 
-Публичные модули в `library/std` используют `.les` и `.lss`. Расширение VS Code включает этот же комплект.
+Public modules in `library/std` use `.les` and `.lss`. The VS Code extension bundles the same modules.
 
-- `WorldCommands.destroyLater(entity)` откладывает удаление. `apply(world)` удаляет подходящие живые сущности и возвращает фактическое количество удалений. Живые сущности других миров остаются в очереди.
-- `delegate component.method;` делегирует один набор перегрузок. `delegate component.method as alias;` назначает ему другое имя, когда у двух компонентов есть одноимённые методы.
-- `task.scoped(child, callback)` владеет одной дочерней задачей на время синхронного callback. При выходе из callback незавершённая задача отменяется.
-- `std.save` сохраняет полезную нагрузку с версией формата. `writeSave` пишет во временный файл перед заменой, а `readSave` проверяет версию и размер.
-- `ComponentStore.eachJoined(other, callback)` передаёт сущность и копии обоих компонентов, если у сущности есть оба. Обход идёт по снимку идентификаторов первого хранилища. Перед каждым вызовом повторно проверяется, что оба компонента существуют.
-- `task.join(left, right)` запускает две задачи с результатами без `throws` перед первым ожиданием и возвращает кортеж результатов в порядке аргументов. При отмене общей задачи оба незавершённых ребёнка освобождаются.
-- `save.readSaveRecord(path, maxBytes)` возвращает версию и нагрузку после проверки формата. Код игры может прочитать старую версию, преобразовать данные и записать новый формат.
-- `save.readMigrated(path, targetVersion, callback)` передаёт старую версию и данные в callback. Для совпадающей версии callback пропускается, более новая версия отклоняется. Запись преобразованного результата выполняется отдельным вызовом.
-- `save.readSaveChecked(path, version, maxBytes)` возвращает нагрузку и объявляет `FileNotFound`, `FileReadError` и `InvalidSave`. `io.readTextChecked(path, maxBytes)` различает отсутствующий файл и прочие ошибки чтения, включая превышение лимита. Пример [загрузки сохранения](../examples/save_errors.lss) начинает новую игру при отсутствии файла. Цепочка `catch` после одного `try` отдельно обрабатывает повреждение и ошибку чтения. Исходный файл остаётся доступен для восстановления.
-- `task.join` принимает также две задачи `Task<void>` без `throws` и возвращает `Task<void>`.
-- Если одна из задач возвращает значение, а другая имеет тип `Task<void>`, `task.join` ждёт обе и возвращает единственный результат.
-- `ComponentStore` использует индекс по идентификаторам мира и сущности. Удаление сохраняет порядок оставшихся элементов, а повторное использование слота сущности не наследует старый компонент.
-- `std.audio.playWav(path, loop)` асинхронно запускает один WAV в текущем процессе Windows. `audio.stop()` останавливает звук. Микширование и позиционный звук остаются следующими этапами. [WinMM PlaySound](https://learn.microsoft.com/en-us/windows/win32/multimedia/using-playsound-to-loop-sounds)
+- `WorldCommands.destroyLater(entity)` queues an entity for deletion. `apply(world)` deletes matching live entities and returns the number removed. Live entities in other worlds remain queued.
+- `delegate component.method;` forwards one overload set. Use `delegate component.method as alias;` to rename it when component method names collide.
+- `task.scoped(child, callback)` owns one child task during a synchronous callback and cancels it if it remains unfinished when the callback exits.
+- `std.save` stores payloads with a format version. `writeSave` writes to a temporary file before replacing the destination. `readSave` checks the version and size.
+- `ComponentStore.eachJoined(other, callback)` passes an entity and copies of both components. It iterates over the IDs from the first store and checks that both components still exist before each call.
+- `task.join(left, right)` starts two value-returning tasks without typed errors before awaiting either one. It returns their results as a tuple in argument order. Canceling the join releases both unfinished children.
+- `save.readSaveRecord(path, maxBytes)` validates the format and returns the version and payload. Game code can read an older version, migrate the data, and write the new format.
+- `save.readMigrated(path, targetVersion, callback)` passes older data and its version to the callback. A matching version bypasses the callback, and a newer version is rejected. Save the migrated result with a separate write.
+- `save.readSaveChecked(path, version, maxBytes)` returns the payload or reports `FileNotFound`, `FileReadError`, or `InvalidSave`. `io.readTextChecked(path, maxBytes)` distinguishes a missing file from other read errors, including the size limit. The [save-loading example](../examples/save_errors.lss) starts a new game when the file is absent. It uses separate `catch` handlers for corrupt data and read failures, leaving the original file available for recovery.
+- `task.join` can also join two nonthrowing `Task<void>` values and return `Task<void>`.
+- If one task returns a value and the other is `Task<void>`, `task.join` waits for both and returns the single value.
+- `ComponentStore` indexes components by world and entity ID. Deletion preserves the order of other entries. Reusing an entity slot does not restore the old component.
+- `std.audio.playWav(path, loop)` starts asynchronous playback of a single WAV on Windows. `audio.stop()` stops playback. Mixing and positional audio remain future work. [WinMM PlaySound](https://learn.microsoft.com/en-us/windows/win32/multimedia/using-playsound-to-loop-sounds)
 
-| Модуль | Основные возможности |
+| Module | Features |
 | --- | --- |
-| `std.math` | Тригонометрия, корни, степени, логарифмы, округление, clamp/lerp/smoothstep, radians/degrees, проверки NaN/finite |
-| `std.random` | `Random(seed)`, целые и вещественные значения, вероятность, нормальное распределение, shuffle |
-| `std.vector` | `Vector2<T>`, `Vector3<T>`, арифметика, длина, нормализация, dot/cross, lerp |
-| `std.cframe` | Трёхмерные жёсткие преобразования в стиле Roblox CFrame |
-| `std.color` | RGBA, RGB/hex/HSV, интерполяция, упаковка в u32; `Color3` — алиас `Color` |
-| `std.time` | Монотонный таймер, Unix milliseconds, sleep, Stopwatch, FrameClock, FrameProfiler |
-| `std.task` | Владеющий `Task<T>`, кооперативный планировщик, таймауты, гонки и области групп задач |
-| `std.event` | `Signal<T>`, подписки, одноразовые обработчики, disconnect, очередь событий |
-| `std.window` | Win32-окно, клавиатура и мышь, двойная буферизация GDI, прямоугольники, окружности, линии, Unicode-текст |
-| `std.io` | Чтение и запись файлов, ограничения размера, каталоги, fileSize, rename/remove |
-| `std.streams` | MemoryStream и FileStream: read/write/seek/tell, readLine, flush, close |
-| `std.http` | HTTP(S)-клиент Windows WinHTTP: request/get/post и фоновый getAsync |
-| `std.system` | Аргументы программы, переменные окружения, рабочая папка, PID, CPU count, exit |
-| `std.list` | Двусвязный `List<T>` с вставкой и удалением, обходом и доступом по индексу |
+| `std.math` | Trigonometry, roots, powers, logarithms, rounding, clamp, lerp, smoothstep, angle conversions, and NaN and finite checks |
+| `std.random` | `Random(seed)`, integer and real values, probability, normal distribution, shuffle |
+| `std.vector` | `Vector2<T>`, `Vector3<T>`, arithmetic, length, normalization, dot/cross, lerp |
+| `std.cframe` | Three-dimensional rigid transformations in the style of Roblox CFrame |
+| `std.color` | RGBA, RGB/hex/HSV, interpolation, and packing into `u32`. `Color3` aliases `Color` |
+| `std.time` | Monotonic time, Unix milliseconds, sleep, Stopwatch, FrameClock, and FrameProfiler |
+| `std.task` | Owned `Task<T>`, cooperative scheduling, timeouts, races, and scoped task groups |
+| `std.event` | `Signal<T>`, subscriptions, one-shot handlers, disconnection, and event queues |
+| `std.window` | Win32 windows, keyboard and mouse input, double-buffered GDI drawing, shapes, and Unicode text |
+| `std.io` | Read and write files, size limits, directories, fileSize, rename/remove |
+| `std.streams` | MemoryStream and FileStream: read/write/seek/tell, readLine, flush, close |
+| `std.http` | WinHTTP client for HTTP(S), with request, get, post, and background getAsync |
+| `std.system` | Command-line arguments, environment variables, working directory, PID, CPU count, and process exit |
+| `std.list` | Doubly linked `List<T>` with insertion, removal, iteration, and indexed access |
 | `std.collections` | Stack, Queue, Deque, PriorityQueue, HashMap, OrderedMap, HashSet, OrderedSet, BitSet, RingBuffer, SparseSet |
-| `std.pool` | ObjectPool с владеющими элементами и проверкой поколения/принадлежности handle |
-| `std.ecs` | World, Entity, ComponentStore<T>, автоматическое уничтожение компонентов и планирование систем |
-| `std.range` | Ленивый Range со знакомым шагом, включая отрицательный, без промежуточного массива |
-| `std.sequence` | Eager map/filter/reduce, take/skip/reversed, any/all/each и заимствованный values |
-| `std.game` | Компонент Transform и интерфейс Updatable |
-| `std.testing` | expect, expectEqual, expectNear, fail для встроенных тестов |
+| `std.pool` | ObjectPool with owned elements and handles checked by pool identity and slot generation |
+| `std.ecs` | World, Entity, ComponentStore<T>, automatic component cleanup, and system planning |
+| `std.range` | Lazy ranges with a signed step, including negative steps, with no intermediate array |
+| `std.sequence` | Eager map/filter/reduce, take/skip/reversed, any/all/each, and borrowed views |
+| `std.game` | Transform component and Updatable interface |
+| `std.testing` | expect, expectEqual, expectNear, fail for built-in tests |
 
-Публичные модули реализованы на Less, включая контейнеры, события, ECS, Random, Sequence и FrameClock. Операции ОС, libm и coroutine-механизмы подключаются через внутренние интерфейсы backend. Подробности, изменения совместимости и сложности алгоритмов: [стандартная библиотека](standard-library.md).
+Public modules are written in Less, including containers, events, ECS, Random, Sequence, and FrameClock. OS operations, libm, and coroutines use backend interfaces. See the [standard library reference](standard-library.md) for compatibility changes and complexity.
 
-`PriorityQueue` извлекает максимальный элемент. У hash-контейнеров порядок не определён; стандартные hash-функции поддерживают примитивы и string. Пользовательский протокол hash/equality ещё не введён. RingBuffer отклоняет push при заполнении, а pop возвращает `T?`. Доступ к отсутствующему элементу через at/get завершает программу с диагностикой; используйте contains, если отсутствие допустимо.
+`PriorityQueue` removes the maximum element. Hash containers have no guaranteed iteration order. The standard hash functions support primitive values and strings. A custom hashing and equality protocol remains future work. RingBuffer rejects pushes when full and `pop` returns `T?`. Where provided, use `contains` to check for a missing element before using `at` or `get`, which terminate on invalid access.
 
-Ссылки на элементы контейнеров нельзя сохранять через операции, которые удаляют элементы или перемещают хранилище. Существующий анализ выявляет ряд таких случаев, но не является полным доказательством времени жизни. Sequence выполняет преобразования сразу; результаты владеют элементами, а values возвращает view.
+References to container elements can become invalid when elements are removed or storage moves. The compiler catches some cases. Sequence runs transformations eagerly, owns the resulting elements, and provides a borrowed view through `values`.
 
-## Async и await
+## Async and await
 
 ```less
 import std.task;
@@ -94,23 +94,23 @@ async int main() {
 }
 ```
 
-Задача запускается лениво при `start`, `get` или `await`. Объявление `async int work()` имеет тип результата `Task<int>`, а в теле `return` принимает `int`. Форма `async Task<int> work()` эквивалентна. Для `async void` вызов возвращает `Task<void>`. `Task<T>`, `async` и `await` доступны без импорта. Импорт `std.task` добавляет работу с таймерами и группами задач.
+A task starts lazily on `start`, `get`, or `await`. An `async int work()` declaration returns `Task<int>` to callers and accepts an `int` in `return`. The spelling `async Task<int> work()` is equivalent. An `async void` call returns `Task<void>`. `Task<T>`, `async`, and `await` are built in. Import `std.task` for timers and task groups.
 
-`task.joinAll(children)` запускает все задачи из массива и собирает результаты в исходном порядке. Для массива `Task<void>[]` результатом служит `Task<void>`. Группа принимает задачи без неперехваченных типизированных ошибок. Отмена группы уничтожает незавершённые дочерние задачи. В игровом цикле `task.pollReady(budget)` запускает до `budget` готовых шагов с возвратом без ожидания таймеров. Для синхронного ожидания есть `get()`. Его вызов внутри async-функции даёт предупреждение с предложением использовать `await`.
+`task.joinAll(children)` starts all input tasks and returns results in input order. For `Task<void>[]` it returns `Task<void>`. Group helpers accept tasks with no unhandled typed errors. Canceling the group destroys unfinished children. In a game loop, `task.pollReady(budget)` runs up to `budget` ready steps without waiting for timers. Synchronous `get()` inside an async function triggers a warning and suggests `await`.
 
-`task.scopedAll(children, callback)` запускает массив задач и передаёт его синхронному callback. При выходе из области функция отменяет оставшиеся в массиве задачи. Внутри callback можно получить отдельный результат через `get()` или обработать ограниченное число готовых шагов через `pollReady`.
+`task.scopedAll(children, callback)` starts an array of tasks and passes it to a synchronous callback. Any unfinished tasks in the array are canceled when the callback exits. The callback can get individual results with `get()` or run a limited number of ready steps through `pollReady`.
 
-`io.readTextAsync(path, maxBytes)` читает файл в фоновом потоке и сообщает `FileNotFound` или `FileReadError` при `await` либо `get()`. Отмена задачи прекращает ожидание. Уже начатое чтение завершится в рабочем потоке, который владеет своей копией пути.
+`io.readTextAsync(path, maxBytes)` reads a file on a worker thread and reports `FileNotFound` or `FileReadError` at `await` or `get()`. Canceling the task stops waiting. An in-progress read may finish on the worker using its own copy of the path.
 
-`io.writeTextAsync(path, text, append)` пишет в фоновом потоке и сообщает `FileWriteError`. Для сохранений используй `save.writeSaveAsync(path, version, payload)` и `save.readSaveAsync(path, version, maxBytes)`. Запись сохранения использует временный файл перед заменой. Чтение проверяет тот же заголовок и версию, что и синхронный API. После отмены ожидания уже начатая запись может завершиться, поэтому отмену ожидания нельзя использовать для отката файла.
+`io.writeTextAsync(path, text, append)` writes on a worker thread and reports `FileWriteError`. For saves, use `save.writeSaveAsync(path, version, payload)` and `save.readSaveAsync(path, version, maxBytes)`. A write uses a temporary file before replacing the destination. A read checks the same header and version as the synchronous API. Canceling the wait can leave an in-progress write running and does not roll it back.
 
-`task.race(first, second)` возвращает результат первой завершившейся задачи и отменяет вторую до возврата. Для двух `Task<void>` результат тоже `void`. Если обе задачи уже готовы, используется фактический порядок завершения. Планировщик будит ожидающую задачу по завершении ребёнка, поэтому гонка не опрашивает таймеры в цикле.
+`task.race(first, second)` returns the first completed result and cancels the other task. Two `Task<void>` values produce `void`. When both are ready, their observed completion order determines the result. Child completion wakes the waiting task without a polling loop.
 
-`task.raceAll(children)` использует тот же механизм для массива. Результат `Task<T>[]` представлен кортежем `(индекс, значение)`, индекс отсчитывается с нуля. Для `Task<void>[]` возвращается индекс. Пустой массив даёт типизированную ошибку `EmptyTaskGroup`.
+`task.raceAll(children)` does the same for an array. With `Task<T>[]` it returns an `(index, value)` tuple using a zero-based index. With `Task<void>[]` it returns only the index. An empty array reports `EmptyTaskGroup`.
 
-`task.withTimeout(child, seconds)` возвращает результат ребёнка либо бросает `TaskTimeout` при `await` или `get()`. При таймауте задача отменяется, а её `defer` выполняются. Нулевой таймаут принимает только уже готовый результат. Оба помощника принимают задачи, которые сами обработали свои типизированные ошибки. Кооперативная отмена применяется в точках приостановки задачи.
+`task.withTimeout(child, seconds)` returns the child result or reports `TaskTimeout` at `await` or `get()`. On timeout, the child is canceled and its `defer` statements run. A zero timeout accepts only an already finished result. The helpers accept tasks that have handled their own typed errors. Cooperative cancellation takes effect at suspension points.
 
-`task.withTimeoutOr(child, seconds, fallback)` возвращает запасное значение при таймауте. Для `Task<void>` функция `task.completesWithin(child, seconds)` возвращает `true` при завершении и `false` при таймауте. Оба варианта отменяют просроченную задачу.
+`task.withTimeoutOr(child, seconds, fallback)` returns the fallback on timeout. For `Task<void>`, `task.completesWithin(child, seconds)` returns `true` on completion and `false` on timeout. Both cancel the timed-out child.
 
 ```less
 import std.task;
@@ -130,17 +130,17 @@ async int main() {
 }
 ```
 
-Задача владеет coroutine frame. `await`, get и передача Task по значению потребляют задачу. Повторное использование отклоняется в отслеживаемых случаях; runtime также проверяет пустые и потреблённые задачи. Снятие задачи с выполнения и уничтожение её frame запускают деструкторы и defer.
+A task owns its coroutine frame. `await`, `get`, and moving a task consume its value. The compiler rejects tracked reuse, and the runtime checks for empty or consumed handles. Canceling a started task and destroying its frame runs destructors and `defer` cleanup.
 
-Аргументы и результаты async-функций должны владеть своими значениями. Прямые ссылки, срезы и известные агрегаты с заимствованными полями здесь отклоняются; это консервативное ограничение сохраняет время жизни frame. Для string и class используйте `new`-параметры, чтобы создать отдельную копию. Async-методы экземпляров пока запрещены: передавайте необходимые данные явно в свободную функцию. Настраиваемый аллокатор coroutine frame пока не поддерживается.
+Async arguments and results must be owned values. Direct references, slices, and known aggregates containing borrowed fields are rejected to protect the frame's lifetime. Use `new` parameters to copy strings and classes. Async instance methods and configurable coroutine-frame allocators are currently unsupported. Pass the required data to a free function.
 
-Ошибки `throws` сохраняются в типе асинхронного результата. Их обрабатывают при await/get, а не при создании задачи. Для переменной такой задачи используйте `var`, чтобы сохранить сведения об ошибках. Передача в явно объявленный Task<T> без соответствующих сведений может быть отклонена.
+A task stores its `throws` errors for handling at `await` or `get()`. Use `var` for a local task to retain its error types. Assignment to an explicitly typed `Task<T>` without those error types may be rejected.
 
-Планировщик кооперативный: длительный вычислительный код без точек ожидания блокирует поток. `http.getAsync` выполняет сетевую работу в отдельном потоке с копиями аргументов. Отмена Task прекращает ожидание; уже начатый HTTP-запрос может продолжаться до завершения или сетевого таймаута. Таймаут WinHTTP применяется к фазам запроса, а не ко всей операции одним общим сроком. Проверка сертификатов HTTPS сохраняется.
+The scheduler is cooperative. Computation without suspension points blocks its thread. `http.getAsync` performs network operations on a worker with its own argument copies. Canceling stops the wait, while an in-progress request can continue until completion or timeout. WinHTTP timeouts apply to individual phases. HTTPS certificate verification stays enabled.
 
-HTTP Response содержит status, body и error. ok() означает успешный транспорт и HTTP-статус 2xx. io.IOResult содержит ok, text и error; чтение ограничено maxBytes. readText и строки потоков сохраняют байты, включая NUL: они не выполняют автоматическую проверку содержимого файла как UTF-8. Пути и строки Windows API требуют корректный UTF-8 и не допускают NUL.
+`http.Response` contains status, body, and error. `ok()` requires successful transport and a 2xx HTTP status. `io.IOResult` contains ok, text, and error, with reads limited by `maxBytes`. Text reads preserve bytes including NUL. Windows API paths and strings require valid UTF-8 and reject embedded NUL.
 
-## Defer и ошибки
+## Deferred cleanup and errors
 
 ```less
 import std.streams;
@@ -154,11 +154,11 @@ int main() {
 }
 ```
 
-Defer срабатывает при выходе из текущей области в обратном порядке регистрации: при обычном завершении, return, break, continue, передаче ошибки и уничтожении начатой coroutine. Блок или выражение читает захваченные переменные в момент выполнения. В defer запрещены return и throw; await и необработанные throwing-вызовы также не допускаются. При аварийном завершении процесса, panic или system.exit выполнение defer не гарантируется.
+`defer` runs in reverse registration order when leaving the current scope through normal completion, `return`, `break`, `continue`, error propagation, or destruction of a started coroutine. Deferred code reads captured variables when it runs. It cannot execute `return`, `throw`, `await`, or unhandled throwing calls. Abrupt process termination, `panic`, and `system.exit` can bypass cleanup.
 
-Обычные try/catch и scope-level catch сохраняют существующие правила Less; асинхронные ошибки используют тот же механизм явного Result, без C++ exceptions.
+Regular `try/catch` and scope-level `catch` use the Less error rules. Async errors use the same explicit result representation.
 
-## Композиция и наследование
+## Composition and inheritance
 
 ```less
 struct Movement {
@@ -173,11 +173,11 @@ class Player {
 };
 ```
 
-Теперь `player.move(10)` и `player.position()` перенаправляются компоненту movement. Это сгенерированные обычные методы: действуют проверки типов, перегрузок, const и доступа. Private/protected-методы компонента не открываются. Конфликты сигнатур и циклы делегирования диагностируются. Для generic-поля подставляются аргументы типа; делегирование требует известного типа компонента.
+Calls to `player.move(10)` and `player.position()` forward to the movement component. The generated methods follow ordinary type, overload, const, and access rules and expose only public component methods. The compiler diagnoses signature conflicts and delegation cycles. It substitutes type arguments for generic fields. The component type must be known.
 
-Возврат this у метода компонента превращается в ссылку на компонент, а не на внешний Player. Делегирование async-методов пока запрещено. Обычное одиночное наследование и интерфейсы можно сочетать с композицией; множественное наследование классов не добавлено.
+A component method returning `this` returns a reference to the component. Async methods cannot currently be delegated. Single inheritance and interfaces can coexist with composition.
 
-Для игровых объектов с изменяемым набором возможностей используйте ECS:
+For game objects whose capabilities change at runtime, use ECS.
 
 ```less
 import std.ecs;
@@ -195,17 +195,17 @@ int main() {
 }
 ```
 
-Entity содержит идентификатор мира и поколение. Уничтожение сущности сразу удаляет её компоненты во всех подключённых ComponentStore; уничтожение World удаляет компоненты его сущностей. Store не удерживает мир в живом состоянии. each использует снимок идентификаторов и копии значений, поэтому callback может изменять хранилище. При необходимости изменять исходный компонент используйте get/set явно.
+An `Entity` contains a world ID and a generation number. Destroying an entity immediately removes its components from attached stores. Destroying a `World` removes the components of all its entities. A store does not extend the world's lifetime. `each` uses a snapshot of IDs and copies of values, so the callback can modify the store. To update the original components, use `get` and `set`.
 
-`ecs.planSystems(systems)` возвращает последовательность групп с индексами исходного массива `SystemSpec[]`. Укажи в `after` имена зависимостей и объяви обращения к хранилищам через `store.readAccess()` и `store.writeAccess()`. Два чтения одного хранилища могут оказаться в одной группе. Запись конфликтует с любым обращением к тому же хранилищу. Среди готовых систем порядок регистрации определяет, какая попадёт в группу первой. Повторы имён, неизвестные зависимости и циклы возвращают `SystemPlanError`. План описывает только объявленные обращения, а текущие `World` и `ComponentStore` рассчитаны на выполнение в одном потоке.
+`ecs.planSystems(systems)` returns ordered groups of indices into the original `SystemSpec[]`. List dependencies in `after` and declare access with `store.readAccess()` and `store.writeAccess()`. Reads of the same store can share a group, while writes conflict with all access to that store. Registration order breaks ties among ready systems. Duplicate names, unknown dependencies, and cycles return `SystemPlanError`. The plan reflects declared accesses. `World` and `ComponentStore` are currently single-threaded.
 
-`FrameProfiler.record(seconds)` сохраняет последние 120 длительностей кадра. Для отрицательных значений, NaN и бесконечностей метод возвращает `false` и пропускает замер. `stats()` вычисляет среднее, 95-й перцентиль и максимум. Замеры хранятся в фиксированном буфере без выделения памяти на кадр.
+`FrameProfiler.record(seconds)` saves the last 120 frame durations. For negative values, NaN and infinities, the method returns `false` and skips the measurement. `stats()` calculates the mean, 95th percentile and maximum. Measurements are stored in a fixed buffer without allocating memory per frame.
 
-ObjectPool применяет похожие проверки: освобождённый handle не начинает указывать на новый объект в том же слоте; handle чужого pool отклоняется. Эти проверки не делают сохранённые сырые указатели или ссылки на освобождённый объект действительными.
+ObjectPool checks pool identity and slot generation. A handle to a released slot cannot resolve to a replacement object. Raw pointers and references to the released object still expire.
 
-Signal вызывает обработчики синхронно на потоке emit и заимствует payload на время рассылки. Возвращённые обработчиком Task автоматически не запускаются. Новые подписки не участвуют в уже начавшейся рассылке, отключённые пропускаются, once удаляется до вызова, что учитывает повторный emit. Сохраняемые callbacks не должны заимствовать локальные переменные: используйте явные `new`-захваты для собственного состояния. Сигналы и контейнеры не являются потокобезопасными.
+Signal calls handlers synchronously on the emitter's thread and borrows the payload for the duration of dispatch. A task returned by a handler does not start automatically. New subscriptions wait for the next emission. Disconnected subscriptions are skipped, and one-shot subscriptions are removed before invocation, including for reentrant emissions. Retained callbacks must own local state through explicit `new` captures. Signals and containers are single-threaded.
 
-## Встроенные тесты
+## Built-in tests
 
 ```less
 import std.testing;
@@ -219,28 +219,28 @@ test "addition" {
 .\build\lessc.exe test examples\builtin_tests.les -I library -o build\tests.exe
 ```
 
-Допустим также флаг `--test`. Каждый test выполняется в отдельном процессе: panic в одном тесте не скрывает результат следующих. Команда возвращает ненулевой код, если любой тест упал. В обычной сборке тела test не компилируются и не запускаются. Test-набор включает блоки загруженных модулей. Автоматического поиска всех файлов проекта, отчёта об утечках аллокатора и таймаута отдельного теста пока нет.
+`--test` is also accepted. Tests run in separate processes so a panic in one does not hide the remaining results. A failure produces a nonzero exit code. Normal builds omit test bodies. The suite includes tests in loaded modules. Whole-project discovery, allocator leak reports, and per-test timeouts are currently unavailable.
 
 ## CFrame
 
-Ориентир API — [Roblox CFrame](https://create.roblox.com/docs/reference/engine/datatypes/CFrame). Это тип Roblox, доступный в его среде Luau, а не часть базовой библиотеки самостоятельного Luau.
+The API follows [Roblox CFrame](https://create.roblox.com/docs/reference/engine/datatypes/CFrame), a Roblox engine type exposed to Luau.
 
-Поддержаны конструкторы позиции, позиции/цели, quaternion и матрицы; lookAt/lookAlong, fromMatrix, fromAxisAngle, fromRotationBetweenVectors, Angles/fromOrientation, шесть RotationOrder. Есть Position/Rotation/X/Y/Z, RightVector/UpVector/LookVector, XVector/YVector/ZVector; Inverse, Lerp, Orthonormalize, преобразования точек/векторов/frames, GetComponents, Euler/axis-angle, FuzzyEq и AngleBetween.
+Constructors accept positions, position and target pairs, quaternions, or matrices. Additional constructors include `lookAt`, `lookAlong`, `fromMatrix`, `fromAxisAngle`, `fromRotationBetweenVectors`, `Angles`, and `fromOrientation`, with six Euler rotation orders. The API exposes position, rotation, coordinates, basis vectors, and operations such as `Inverse`, `Lerp`, `Orthonormalize`, point and vector transforms, `GetComponents`, Euler and axis-angle conversion, `FuzzyEq`, and `AngleBetween`.
 
-Базис хранит right/up/back столбцами, LookVector равен -back. Оператор `a*b` компонует преобразования; `frame*point` преобразует точку с учётом позиции. Векторы направления преобразуются отдельными VectorToWorldSpace/VectorToObjectSpace без переноса. Углы в радианах. Lerp использует кратчайшую quaternion-дугу и линейный перенос.
+The basis stores right, up, and back as columns. `LookVector` is the negation of back. `a*b` composes transforms, and `frame*point` transforms a point with translation. Use `VectorToWorldSpace` and `VectorToObjectSpace` for directions without translation. Angles are in radians. `Lerp` follows the shortest quaternion arc and interpolates position linearly.
 
-Отличия интерфейса: создавайте `CFrame(...)`, identity вызывается как `CFrame.identity()`, порядок — `RotationOrder.XYZ`, методы принимают один объект, без Luau varargs. Хранение float; двоичной совместимости с Roblox нет. Для нулевого направления/оси определено нейтральное вращение, при вырожденном up выбирается запасной базис. Inverse предполагает ортонормированный базис; произвольные scale/shear-матрицы перед использованием нужно исправить через Orthonormalize. Формулы извлечения Euler имеют стороннее MIT-уведомление в корне проекта.
+Construct a frame with `CFrame(...)` or `CFrame.identity()`, and select an Euler order such as `RotationOrder.XYZ`. Methods take a single operand without Luau-style varargs. Less stores floats and has its own binary layout. A zero direction or axis produces neutral rotation. A degenerate up vector selects a fallback basis. `Inverse` assumes an orthonormal basis. Use `Orthonormalize` to repair a basis with scale or shear first. See the root third-party notice for the Euler extraction formulas.
 
-## Программный framebuffer и мышь
+## Software framebuffer and mouse
 
-Для программного рендера доступен `Window.blit(const &u32[] pixels, sourceWidth, sourceHeight, x, y, width, height)`. Цвет — `0x00RRGGBB`, строки идут сверху вниз. Метод проверяет размер массива, масштабирует ближайшим соседом и копирует кадр в задний буфер; ссылка на массив после вызова не сохраняется. Затем вызывается present.
+`Window.blit(const &u32[] pixels, sourceWidth, sourceHeight, x, y, width, height)` copies a software-rendered frame to the back buffer. Pixels use `0x00RRGGBB` and rows are top to bottom. The method checks the array size and scales with nearest-neighbor sampling. It borrows the array only for the call. Call `present` afterward.
 
-`captureMouse(true)` включает относительный raw input для сфокусированного окна, скрывает и ограничивает курсор; возвращает успех операции. `captureMouse(false)` освобождает курсор. При потере фокуса и уничтожении окна захват снимается автоматически. mouseDeltaX/mouseDeltaY суммируются за один poll и сбрасываются следующим poll; hasFocus/isMouseCaptured сообщают состояние. Raw input в рамках этого адаптера принадлежит одному окну процесса за раз.
+`captureMouse(true)` enables relative raw input for the focused window, hides and confines the cursor, and reports success. `captureMouse(false)` releases capture. Focus loss or window destruction also releases it. Mouse deltas accumulate per poll and reset on the next poll. `hasFocus` and `isMouseCaptured` report state. The adapter permits one captured window per process.
 
-Полный пример — [IRON SECTOR](../examples/doom/README.md): raycasting, спрайты, дробовик и AI на Less, с комментариями на английском и воспроизводимыми тестами.
+[IRON SECTOR](../examples/doom/README.md) demonstrates raycasting, sprites, weapons, and enemy AI written in Less, with English source comments and gameplay tests.
 
-## Что ещё требуется для стабильной версии
+## Remaining work for a stable release
 
-Введено типизированное IR с блоками управления, привязками вызовов, анализом возможных перемещений и сводками происхождения возвращаемых ссылок. Его можно сохранить через `--emit-ir FILE`. Backend пока генерирует C++ из AST с проверенными типами; IR ещё не заменяет весь backend и не является завершённым borrow checker. В частности, сохранение ссылок в сложных агрегатах, взаимодействие алиасов и межпроцедурные мутации требуют дальнейшего анализа.
+`--emit-ir FILE` writes a typed IR with control-flow blocks, call bindings, move analysis, and summaries of returned reference origins. The C++ backend still generates from the typed AST. Tracking references in complex aggregates, aliases, and mutations across calls remains incomplete.
 
-Собственный comptime/reflection, точный ABI стандарта для enum/interfaces/errors, полноценные function/closure types и все расхождения синтаксиса остаются в работе. Для игр отдельно потребуются GPU-рендеринг, звук, загрузка текстур/моделей, gamepad, физика, упаковка assets и отладчик. Текущий Window рисует 2D через GDI; CFrame обеспечивает математику 3D, но не 3D-рендерер.
+Remaining language work includes a dedicated comptime and reflection implementation, the specified ABI for enums, interfaces, and errors, complete function and closure types, and syntax compatibility. Game tooling still needs GPU rendering, fuller audio, texture and model loading, gamepad support, physics, packaging, and debugging. The window module uses GDI for 2D drawing. CFrame provides 3D math.

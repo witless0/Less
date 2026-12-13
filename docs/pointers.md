@@ -1,6 +1,6 @@
-# Указатели в Less
+# Pointers in Less
 
-`T*` хранит адрес значения `T`. Он не владеет памятью и не продлевает её жизнь. В текущей Windows x64 сборке адрес занимает 8 байт независимо от размера элемента.
+`T*` holds the address of a `T`. It neither owns the storage nor extends the object's lifetime. On Windows x64, the address occupies eight bytes regardless of element size.
 
 ```text
 int value = 10;
@@ -11,11 +11,11 @@ unsafe {
 # value == 20
 ```
 
-В unsafe-выражении `&value` получает сырой адрес; `*pointer` читает или изменяет значение по адресу. В обычном безопасном контексте `&` используется для заимствований.
+In an unsafe context, `&value` takes a raw address and `*pointer` reads or writes the object at that address. A reference declaration with `&` denotes a borrow.
 
-## Короткая запись `unsafe`
+## Short forms of `unsafe`
 
-Кроме блока, поддерживаются префиксы для отдельной инструкции и выражения:
+Use an unsafe block or prefix one statement or expression.
 
 ```less
 int value = 5;
@@ -28,59 +28,59 @@ unsafe writeValue(&value);
 unsafe int* another = &value;
 ```
 
-`unsafe writeValue(...)` предполагает существующую функцию с подходящей сигнатурой. Префикс в начале инструкции действует на эту инструкцию целиком, включая вызов и его аргументы, присваивание, объявление, `return` или управляющую инструкцию. Например, `unsafe return *pointer;` и `unsafe while *pointer < 7 { *pointer += 1; }` допустимы.
+`unsafe writeValue(...)` assumes a function with a matching signature. A prefix at the start of a statement covers that statement, including its arguments, assignment, declaration, `return`, or control flow. For example, `unsafe return *pointer;` and `unsafe while *pointer < 7 { *pointer += 1; }` are valid.
 
-Внутри выражения `unsafe` охватывает следующее полное выражение до разделителя. Поэтому `int total = unsafe *pointer + *(pointer + 1);` разрешает оба обращения к памяти. Для более узкой границы используйте скобки: `(unsafe *pointer) + ordinaryValue`. В `sum(unsafe &value, otherArgument)` область заканчивается перед запятой; второй аргумент остаётся в обычном контексте.
+Inside an expression, `unsafe` covers the following expression up to its delimiter. In `int total = unsafe *pointer + *(pointer + 1);`, it covers both dereferences. Parentheses can narrow it, as in `(unsafe *pointer) + ordinaryValue`. In `sum(unsafe &value, otherArgument)`, it ends at the comma.
 
-Одиночная unsafe-инструкция не добавляет область видимости переменных: объявленный через `unsafe int* pointer = &value;` указатель доступен после этой инструкции. Разрешение на unsafe-операции после неё не сохраняется. Для нескольких инструкций используйте прежний `unsafe { ... }`.
+A prefixed statement does not create a variable scope. A variable declared with `unsafe int* pointer = &value;` remains in scope afterward. Unsafe permission ends with the statement. Use `unsafe { ... }` to cover several statements.
 
-Полный пример: `examples/unsafe_prefix.les`.
+See `examples/unsafe_prefix.les` for a complete example.
 
-Арифметика указателя считает элементы, а не байты:
+Pointer arithmetic counts elements rather than bytes.
 
 ```text
 int[3] values = {10, 20, 30};
 unsafe {
     int* first = &values[0];
-    int second = *(first + 1); # 20, сдвиг на sizeof(int) == 4 байта
+    int second = *(first + 1); # 20, at an offset of sizeof(int) == 4 bytes.
     *(first + 1) = 99;
 }
 # values[1] == 99
 ```
 
-Указатель может обращаться только к живому объекту подходящего типа и выравнивания. Сдвиг разрешён в пределах массива и до позиции сразу после него, но разыменовывать позицию после конца нельзя. Для T* нет проверки границ как у массива или среза. После завершения жизни объекта или перемещения буфера указатель может стать недействительным. Одного наличия адреса недостаточно, чтобы его безопасно читать.
+A dereference requires a live, correctly aligned object of the proper type. Pointer arithmetic can produce an address within the array or one past the end. Dereferencing the one-past address is invalid. `T*` operations do not check bounds. Object destruction or buffer movement can invalidate a pointer.
 
-Различай:
+The following forms have different ownership and access rules.
 
-| Запись | Назначение |
+| Syntax | Meaning |
 | --- | --- |
-| `&int reference = value;` | Изменяемое заимствование; присваивание меняет сам value |
-| `const &int reference = value;` | Заимствование только для чтения |
-| `int* pointer` | Сырой адрес; может переназначаться, применяется в unsafe/FFI |
-| `int[..] view = values[..];` | Невладеющий указатель + размер с проверкой индексов |
+| `&int reference = value;` | Mutable borrow. Assignment through it modifies `value` |
+| `const &int reference = value;` | Read-only borrow |
+| `int* pointer` | Reassignable raw address used with unsafe operations or FFI |
+| `int[..] view = values[..];` | Non-owning view with an address, length, and bounds checks |
 
-Для обычного кода предпочитай ссылки, массивы и срезы. Сырые указатели нужны для внешних API и низкоуровневой работы. Проверка всех raw-pointer операций и времён жизни в текущем компиляторе ещё не завершена; unsafe не делает неверный адрес корректным. Прямой API выделения/освобождения сырой памяти пока не входит в стандартную библиотеку.
+References, arrays, and slices are the ordinary safe interfaces. Use raw pointers for FFI and low-level memory. Unsafe still requires valid addresses and lifetimes. For explicit allocation and release, see [std.memory](memory.md).
 
-В консоли указатель используется только на нативной границе: передаются `string.data()` и длина в байтах. Буфер остаётся живым на всё время синхронного вызова; указатель после вызова не сохраняется.
+The console passes `string.data()` and its byte length at the native boundary. The synchronous call borrows the buffer and does not retain the pointer.
 
-## Адрес, значение и размер
+## Addresses, values, and sizes
 
-В `int* p` сама переменная `p` хранит адрес; `*p` обозначает значение по этому адресу. В Windows x64 `sizeof(int)` равен 4, `sizeof(int*)` и `sizeof(usize)` — 8. Размер указателя не зависит от размера элемента. Нельзя выводить длину массива из одного указателя: длину или указатель на конец нужно хранить отдельно.
+In `int* p`, `p` holds the address and `*p` designates the object. On Windows x64, `sizeof(int)` is 4, and `sizeof(int*)` and `sizeof(usize)` are 8. Keep a separate length or end pointer for an array.
 
-Присваивание `*p = 20` меняет объект, а `p = &other` меняет адрес в переменной указателя. Копирование указателя создаёт ещё один адрес на тот же объект, не копию объекта и не нового владельца. `&int reference = value` — другое правило: последующее `reference = 20` пишет в `value`, а не перепривязывает ссылку.
+`*p = 20` changes the object, while `p = &other` changes the stored address. Copying a pointer creates an alias to the same object. In `&int reference = value`, a later `reference = 20` writes to `value`.
 
-## Пустой указатель
+## Null pointers
 
 ```less
 int* pointer = null;
 if pointer == null {
-    # Сейчас адреса живого объекта нет.
+    # There's no living object address right now.
 }
 ```
 
-Проверка и присваивание `null` доступны для сырых указателей. Разыменование `null` запрещено по смыслу; `unsafe` не добавляет проверку и может привести к аварийному завершению. Непустой адрес тоже может оказаться недействительным после освобождения памяти.
+Raw pointers can be set to and compared with `null`. Dereferencing null is invalid. Unsafe adds no null check. A non-null address can also become invalid after deallocation.
 
-## Структуры, классы и `this*`
+## Structs, classes, and `this*`
 
 ```less
 struct Node {
@@ -96,23 +96,23 @@ unsafe {
 }
 ```
 
-К полю обращаемся через `(*pointer).next`, после разыменования. Для готового класса `&node` в `unsafe` получает адрес самого объекта за владельцем Less. Время жизни объекта при этом не продлевается. Такой адрес нельзя передавать в `free`: памятью управляет владелец класса.
+After dereferencing a pointer, use `(*pointer).next` to access a field. For a class instance owned by Less, `&node` in unsafe code gets the object's address. The owner still controls its lifetime. Never pass that address to `free`.
 
-## Байтовая память и преобразование адреса
+## Bytes and address conversions
 
-`void*` используется для нетипизированного адреса на границе C ABI. Арифметика `void*` не имеет размера элемента: сначала преобразуйте адрес в `byte*` или нужный `T*`. Преобразования указателей выполняются через `as` внутри `unsafe` и не перемещают байты.
+`void*` represents an untyped address at an ABI boundary. Convert it to `byte*` or the relevant `T*` before arithmetic, since `void` has no element size. Pointer casts use `as` inside `unsafe` and keep the stored bytes in place.
 
 ```less
 u32 value = 0x11223344;
 unsafe {
     byte* bytes = (&value) as byte*;
-    # На Windows x64 (little-endian) *bytes == 0x44.
+    # On little-endian Windows x64, *bytes == 0x44.
     *bytes = 0xAA;
 }
-# Теперь value == 0x112233AA.
+# value is now 0x112233AA.
 ```
 
-Байтовое представление зависит от порядка байтов платформы. Для файла или сетевого протокола порядок нужно задавать явно. Преобразование `byte*` в `int*` не гарантирует правильного выравнивания, существования объекта `int` или допустимого размера буфера. Для обычного обращения к памяти тип должен соответствовать реально хранящемуся объекту; байтовое представление — отдельный случай.
+Byte order depends on the platform. Define it explicitly for files and network protocols. A `byte*` to `int*` conversion cannot ensure alignment, the presence of an `int` object, or sufficient buffer size. Ordinary typed access requires the actual stored object type. Byte inspection has separate rules.
 
 ```less
 unsafe {
@@ -121,11 +121,11 @@ unsafe {
 }
 ```
 
-Обратное преобразование пригодно, пока исходный объект жив и адрес не изменён. Число, похожее на адрес, само по себе не делает память доступной.
+Converting back is useful while the original object is alive and its address is unchanged. A numeric address alone confers no access to memory.
 
-## Выделение и освобождение
+## Allocation and release
 
-Стандартного Less allocator API пока нет, но работает C ABI:
+Use [std.memory](memory.md) for Less-managed raw storage and placement construction. C ABI calls are also available.
 
 ```less
 extern "C" {
@@ -134,22 +134,22 @@ extern "C" {
 }
 ```
 
-Полная проверенная программа: `examples/pointers_low_level.les`. Она выделяет память для четырёх `int`, проверяет `null`, записывает элементы, суммирует их и освобождает память. Размер передаётся в байтах: `count * sizeof(int)`. При внешнем, недоверенном `count` нужно сначала проверить, что умножение не переполняет `usize`.
+`examples/pointers_low_level.les` allocates space for four `int` values, checks for `null`, initializes each element, computes their sum, and frees the block. The allocation size is `count * sizeof(int)` bytes. For untrusted counts, check that multiplication fits in `usize`.
 
-`malloc` не обнуляет память и не вызывает конструкторы. `free` не вызывает деструкторы Less. Освобождать нужно исходный адрес выделенного блока, ровно один раз, через соответствующий ему механизм. Адрес локальной переменной, адрес середины массива и указатель за владельцем класса не являются блоками для `free`. После освобождения недействительны все алиасы, даже если только одной переменной присвоен `null`. [Справочник malloc](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/malloc?view=msvc-170), [справочник free](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/free?view=msvc-170).
+`malloc` does not initialize objects or call constructors. `free` does not run Less destructors. Free the original allocation once with its matching allocator. Stack addresses, interior pointers, and class-owned addresses cannot be passed to `free`. All aliases become invalid on release. [malloc](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/malloc?view=msvc-170) · [free](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/free?view=msvc-170)
 
-`malloc/free` подходят для показанных простых чисел и байтов. Универсальный `List<T>` требует отдельного решения: если `T` содержит `string`, владеющий класс или другой нетривиальный объект, сначала нужно корректно создать `T`, затем вызвать его уничтожение. Простое приведение сырых байтов к `ListNode<T>*` этого не делает. У готового объекта, созданного обычными средствами Less, конструктор и RAII работают; у сырого блока сами по себе — нет.
+`malloc` and `free` suit the primitive storage shown here. A generic `List<T>` may contain strings, class owners, or other nontrivial values. Construct each `T` before using it and destroy it before releasing its slot. Casting raw bytes to `ListNode<T>*` does not start an object's lifetime.
 
-## Время жизни и перемещение буферов
+## Lifetimes and moving buffers
 
-Указатель на локальную переменную действует, пока живёт эта переменная. Указатель в динамический массив может стать недействительным после `push`, `insert`, `reserve`, `resize` и других операций, перемещающих буфер. Аналогично нельзя сохранять `string.data()` через изменение строки, которое может перераспределить память. Внутри `unsafe` отслеживание таких зависимостей не является полным.
+A local pointer remains valid while its target lives. Array operations that move a buffer, such as `push`, `insert`, `reserve`, and `resize`, can invalidate element pointers. String changes that reallocate the buffer can invalidate `string.data()`. Unsafe analysis does not track every dependency.
 
-Каждый путь выхода после успешного выделения должен либо передать владение, либо освободить блок. Это относится и к `return`, и к веткам ошибок. Обнуление указателя не освобождает память.
+Every exit path after successful allocation must release the block or transfer responsibility for it. Include early `return` and error branches. Assigning `null` to a pointer does not release it.
 
 ## Windows ABI
 
-Объявления `extern "C"` должны точно соответствовать внешней функции. В текущем Less `long` — 64 бита, а Windows `LONG` — 32; Less `bool` — 1 байт, Windows `BOOL` — 32-битный целый. Для Windows `LONG`/`BOOL` используйте `int`/`i32`, для `DWORD` — `u32`, для размера/целого адреса — `usize`, для сырых адресов — подходящий `T*`/`void*`. Имена, размеры, знаковость, поля структур и правила вызова нужно сверять с настоящим API. [Типы Windows](https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types).
+`extern "C"` declarations must match the external signature. Less `long` is 64 bits, while Windows `LONG` is 32 bits. Less `bool` is one byte, while Windows `BOOL` is a 32-bit integer. Use `int` or `i32` for `LONG` and `BOOL`, `u32` for `DWORD`, `usize` for sizes and integer addresses, and a matching `T*` or `void*` for raw pointers. Check the actual API's names, sizes, signedness, fields, and calling convention. [Windows data types](https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types)
 
-## Что ещё не готово
+## Current limits
 
-Сейчас используйте `*(pointer + index)` и `(*pointer).field`. Синтаксис `pointer[index]` для сырого указателя и `pointer->field` пока не поддержан. Нет полноценных `T**`, указателей на функции, placement construction/destruction, атомиков, `volatile` и inline assembly. Типовые ошибки доступа к сырой памяти, времена жизни и aliasing не проверяются полностью. Представление сложных типов Less не является обещанным стабильным C ABI.
+Use `*(pointer + index)` and `(*pointer).field` for raw pointers. Raw pointer indexing and `pointer->field` are unsupported. General `T**`, function pointers, atomics, `volatile`, and inline assembly remain incomplete. Raw memory, lifetimes, and aliases are only partially checked. Complex Less types have no stable C ABI layout.

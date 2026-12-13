@@ -1,33 +1,33 @@
-# `std.memory`: память и время жизни объектов
+# Object storage and lifetimes with `std.memory`
 
 ```less
 import std.memory;
 ```
 
-Модуль предоставляет выделение выровненной памяти и операции начала/конца времени жизни объектов. Интерфейс находится в `library/std/memory.les`; создание и уничтожение поддерживаются компилятором и нативным runtime. Синтаксис обычных вызовов, generics, алиасов и `unsafe` сохраняется. Аллокатор не является сборщиком мусора.
+`std.memory` provides aligned allocation and operations that start and end object lifetimes. Its public interface is in `library/std/memory.les`. Construction and destruction use compiler and runtime support while retaining standard syntax for calls, generics, aliases, and `unsafe`.
 
 ## API
 
-| Вызов | Результат и действие |
+| Operation | Effect and result |
 | --- | --- |
-| `memory.sizeOf<T>()` | Размер объекта `T` в байтах, `usize` |
-| `memory.alignmentOf<T>()` | Требуемое выравнивание `T`, `usize` |
-| `memory.allocateBytes(bytes, alignment = 16)` | `void*` на неинициализированный блок |
-| `memory.deallocateBytes(storage)` | Освобождает блок этого аллокатора |
-| `memory.allocate<T>(count = 1)` | `T*` на место для `count` объектов; конструкторы не вызываются |
-| `memory.construct<T>(storage, args...)` | Создаёт один объект в существующей памяти и возвращает `T*` |
-| `memory.destroy<T>(object, count = 1)` | Вызывает деструкторы живых объектов в обратном порядке; блок остаётся выделенным |
-| `memory.deallocate<T>(storage)` | Освобождает блок; деструкторы не вызываются |
-| `memory.create<T>(args...)` | Выделяет место и создаёт один объект, возвращает `T*` |
-| `memory.dispose<T>(object)` | Уничтожает один объект и освобождает его блок |
+| `memory.sizeOf<T>()` | Object size in bytes as `usize` |
+| `memory.alignmentOf<T>()` | Required alignment as `usize` |
+| `memory.allocateBytes(bytes, alignment = 16)` | Returns `void*` to uninitialized storage |
+| `memory.deallocateBytes(storage)` | Releases storage from this allocator |
+| `memory.allocate<T>(count = 1)` | Returns `T*` to storage for `count` objects without constructing them |
+| `memory.construct<T>(storage, args...)` | Constructs one object in existing storage and returns `T*` |
+| `memory.destroy<T>(object, count = 1)` | Destroys live objects in reverse order and leaves storage allocated |
+| `memory.deallocate<T>(storage)` | Releases storage without running destructors |
+| `memory.create<T>(args...)` | Allocates storage, constructs one object, and returns `T*` |
+| `memory.dispose<T>(object)` | Destroys one object and releases its storage |
 
-Все операции, кроме `sizeOf` и `alignmentOf`, требуют `unsafe`. У `construct`, `destroy`, `deallocate` и `dispose` тип можно вывести из переданного `T*`; для `void*` и `null` его нужно указать явно. `construct` принимает изменяемый `T*` подходящего типа или `void*`. Известный литерал `null` для конструирования отклоняется; пустое значение переменной-указателя обнаруживается runtime.
+All operations except `sizeOf` and `alignmentOf` require `unsafe`. `construct`, `destroy`, `deallocate`, and `dispose` can infer `T` from a `T*`. Supply `T` explicitly for `void*` or `null`. `construct` accepts a compatible mutable `T*` or `void*`. The compiler rejects a literal `null` for construction, and the runtime checks dynamically null pointers.
 
-`args...` в таблице означает поддерживаемое компилятором перенаправление аргументов конструктора, а не добавление variadic-функций в общий синтаксис языка. Передача элементов соблюдает обычные правила: классы заимствуются или передают владение согласно сигнатуре, `new`-параметр получает копию. Аргументы вычисляются слева направо. Ошибки `throws` в аргументах распространяются до выделения блока.
+`args...` denotes compiler forwarding of constructor arguments. It does not introduce general variadic functions. Class arguments are borrowed or moved according to the signature, and `new` parameters receive a copy. Arguments evaluate left to right. Typed argument errors propagate before allocation.
 
-`T` для операций хранения — конкретный тип объекта без `const`, ссылочного, pointer-, nullable- или array-суффикса. Например, `Node<string>` и `Vec2f` допустимы. Строки, массивы и классы как поля узла поддержаны. Выделение слотов под отдельные `T*` пока упирается в отсутствие полноценного `T**`; используйте структуру с pointer-полем.
+Storage operations require a concrete object type without const, reference, pointer, nullable, or array suffixes. `Node<string>` and `Vec2f` are valid examples. Strings, arrays, and class owners can be fields. Where a slot for a standalone pointer would require `T**`, use a struct with a pointer field.
 
-## Один объект
+## One object
 
 ```less
 int* pointer = unsafe memory.create<int>(7);
@@ -37,11 +37,11 @@ unsafe memory.dispose(pointer);
 pointer = null;
 ```
 
-`create<int>()` без аргументов инициализирует значение нулём. Для класса вызывается обычный конструктор; при `dispose` — деструктор и деструкторы его полей. Для классов `T*` указывает на сам объект, а не на оболочку владельца Less. Не создавайте из этого адреса второго владельца автоматически и не смешивайте его с объектами, которыми уже владеет обычная переменная класса.
+`create<int>()` initializes to zero. For a class, construction invokes its constructor. `dispose` runs the destructor and destroys fields. A class `T*` addresses the object inside a Less owner. Avoid creating a second owner from that address or mixing allocator-managed storage with an object already owned by a class variable.
 
-`create` и `allocate` возвращают `null`, если выделить блок не удалось. Конструкторы Less пока не имеют собственного `throws`; `null` здесь описывает отказ выделения блока, а не перехват любых ошибок конструктора. Если передача владеющего значения должна происходить только после успешного выделения, используйте двухэтапную форму ниже.
+`create` and `allocate` return `null` if allocation fails. Less constructors do not yet support their own `throws` clauses. To move an ownership-bearing argument only after successful allocation, allocate first and construct in a separate step.
 
-## Узел с нетривиальным полем
+## A node with a nontrivial field
 
 ```less
 struct Node<T> {
@@ -53,18 +53,18 @@ Node<string>* slot = unsafe memory.allocate<Node<string>>();
 if slot == null { return 1; }
 
 unsafe memory.construct<Node<string>>(slot, "hello");
-# Теперь value — корректно созданная строка, next — null.
+# Now value is a correctly created string, next is null.
 
 unsafe memory.destroy(slot);
-# Здесь нет живого Node, но блок всё ещё существует.
+# There's no live Node, but the block still exists.
 unsafe memory.deallocate(slot);
 ```
 
-Для структуры без собственного конструктора аргументы соответствуют полям по порядку. Такой путь позволяет непосредственно создать `value`, включая владеющий класс без конструктора по умолчанию. Для собственного конструктора действуют существующие правила инициализации полей Less; конструктор с присваиванием в теле по-прежнему должен иметь корректно инициализируемые поля до входа в тело.
+For a struct without a custom constructor, arguments initialize fields in order. This can directly initialize `value` with a class owner that has no default constructor. A custom constructor follows ordinary Less field initialization rules. Assignment in the body still requires properly initialized fields on entry.
 
-В `List<T>` вложенный `ListNode` может оставаться private. Модуль не получает доступ к закрытым полям и конструкторам. Используйте обычный публичный конструктор либо aggregate-поля структуры, доступные месту вызова; закрытый конструктор не становится публичным от `unsafe`.
+A nested `ListNode` can remain private in `List<T>`. The caller still needs access to the constructor or aggregate fields. `unsafe` does not relax access restrictions.
 
-## Несколько слотов
+## Multiple slots
 
 ```less
 string* values = unsafe memory.allocate<string>(2);
@@ -76,35 +76,35 @@ unsafe memory.destroy(values, 2);
 unsafe memory.deallocate(values);
 ```
 
-`destroy(values, 2)` сначала уничтожает второй элемент, затем первый. Счётчик должен соответствовать числу живых объектов. `dispose` предназначен для одного объекта; он не выводит количество созданных элементов из размера блока.
+`destroy(values, 2)` destroys the second element before the first. The count must match live objects. `dispose` handles one object and cannot infer a count from block size.
 
-Можно уничтожить объект и затем создать новый объект того же типа в том же слоте. Пока нового объекта нет, читать поля нельзя. Частично заполненный диапазон требует отдельного учёта числа уже созданных элементов.
+After destruction, you can construct another object of the same type in the same slot. Until then, fields are inaccessible. Track the count of initialized elements in a partially filled range.
 
-## Выравнивание и ошибки
+## Alignment and errors
 
-Выравнивание должно быть ненулевой степенью двойки. Typed-выделение автоматически использует `alignmentOf<T>()`, включая `alignas(64)` и более сильное выравнивание. Нативный аллокатор сохраняет служебный исходный адрес, поэтому повторно передавать alignment при освобождении не нужно.
+Alignment must be a nonzero power of two. Typed allocation obtains `alignmentOf<T>()` automatically, including `alignas(64)` and stronger alignments. The allocator stores the original address in a header, so the caller need not specify alignment again on release.
 
-Нулевой размер или нулевой count возвращают `null`. Переполнение размера при умножении count на размер объекта возвращает `null`. Неверное выравнивание, конструирование по пустому адресу и очевидное нарушение выравнивания завершают программу диагностикой runtime с кодом 70.
+A zero size or count returns `null`. So does multiplication overflow when computing the allocation size. Invalid alignment, construction at a null address, and detected misalignment terminate with runtime diagnostic code 70.
 
-`destroy(null)`, `dispose(null)`, `deallocate(null)` и `deallocateBytes(null)` ничего не делают; для нетипизированного `null` у generic-вызова укажите `<T>`.
+`destroy(null)`, `dispose(null)`, `deallocate(null)`, and `deallocateBytes(null)` are no-ops. Provide `<T>` for untyped null in generic calls.
 
-## Контракт ручного владения
+## Manual ownership contract
 
-Модуль не отслеживает каждый сырой адрес и состояние каждого слота. Вызывающий код обязан обеспечить достаточный размер и время жизни storage, не вызывать конструктор поверх живого объекта, не уничтожать объект дважды и не обращаться к освобождённой памяти. Проверка alignment не доказывает доступность памяти.
+The caller tracks raw addresses and slot state. Provide enough storage, construct only in unused slots, destroy each object once, and avoid accessing released memory.
 
-`deallocate` и `deallocateBytes` принимают исходный адрес блока, выделенного этим модулем. Нельзя передавать адрес элемента в середине блока, стековую переменную, адрес за обычным владельцем Less или блок от `malloc`/WinAPI. У внешнего буфера можно использовать `construct`/`destroy`, если он достаточно велик и правильно выровнен, но освобождать его нужно соответствующим внешним аллокатором.
+Pass `deallocate` and `deallocateBytes` the original address returned by this allocator. Interior pointers, stack addresses, regular class-owned addresses, and allocations from `malloc` or WinAPI require their own rules. You can use `construct` and `destroy` in a large enough and correctly aligned external buffer, then release it with its matching allocator.
 
-Все пути после успешного выделения должны уничтожить живые объекты и освободить память либо передать эту обязанность другому владельцу. Алиасы и сырые указатели сами по себе её не выполняют. Полный статический lifetime-анализ ещё не реализован.
+On every path after allocation, destroy the live objects and release the block or transfer that responsibility to another owner. Aliases and raw pointers do not clean up automatically. Lifetime checks remain partial.
 
-## Проверяемый пример
+## Verified example
 
-`examples/memory.les` показывает узел с владеющим полем, счётчик деструкторов и отдельное конструирование `Vec2f`. Модуль списка теперь реализован на Less и использует эти операции.
+`examples/memory.les` demonstrates a node with an owning field, a destructor counter, and separate construction of `Vec2f`. The list module uses these operations in Less.
 
 ```powershell
 .\build\lessc.exe examples\memory.les -I library -o build\memory.exe
 .\build\memory.exe
 ```
 
-Код завершения `0` означает, что проверки примера прошли.
+An exit code of `0` means the example passed.
 
-Алгоритм выравнивания и освобождения блоков реализован в `library/std/memory.les`. Layout-запросы и операции времени жизни остаются compiler intrinsics; create/dispose вызывают Less-аллокатор. [Архитектура std](standard-library.md).
+`library/std/memory.les` implements alignment and release. Layout queries and lifetime operations use compiler intrinsics. Create and dispose call the allocator written in Less. [Standard library architecture](standard-library.md)

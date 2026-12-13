@@ -1,8 +1,8 @@
-# std.unicode и Unicode-консоль
+# Unicode strings and console I/O
 
-Операции регистра UTF-8 string предоставляет std.text на основе Unicode 17.0.0: [правила](text.md). Это преобразование регистра, без case folding. Общие примитивы кодирования вынесены в std.internal.utf8; публичный API std.unicode сохранён.
+`std.text` provides Unicode 17.0.0 case conversion but no case folding. `std.internal.utf8` provides shared encoding primitives. The public `std.unicode` API uses those primitives. [Text processing](text.md)
 
-Unicode-логика написана на Less в `library/std/unicode.les`. Класс `uString` владеет корректной UTF-8 последовательностью; обычный `string` остаётся произвольной последовательностью байтов. Индексы и размеры текстовых операций считаются в **кодовых точках**, а не в графемах или экранных колонках.
+`library/std/unicode.les` implements Unicode logic in Less. `uString` owns valid UTF-8, while ordinary `string` can hold arbitrary bytes. Text operations count **code points**. A user-perceived character or screen column can span multiple code points. The example uses Cyrillic letters and an emoji to demonstrate this.
 
 ```text
 import std.unicode;
@@ -14,72 +14,72 @@ console.writeLine(text.byteCount());      # 26
 console.writeLine(text.codePointCount()); # 14
 ```
 
-## Кодирование и проверка
+## Encoding and validation
 
-| Функция | Поведение |
+| Function | Behavior |
 | --- | --- |
-| `isScalar(u32 value)` | Проверяет диапазон `0..10FFFF` с исключением суррогатов `D800..DFFF` |
-| `decodeUTF8(string bytes, usize offset)` | Возвращает `DecodeResult { codePoint, nextByte, valid }` |
-| `isValidUTF8(string bytes)` | Строгая проверка всей строки |
-| `encodeUTF8(u32 value)` | Кодирует значение; недопустимое значение заменяется на U+FFFD |
-| `sanitizeUTF8(string bytes)` | Заменяет некорректные максимальные подпоследовательности на U+FFFD (`�`) |
-| `countCodePoints(string bytes)` | Считает кодовые точки с теми же правилами замены повреждений |
-| `tryFromUTF8(string bytes)` | Возвращает `uString?`: null для некорректного UTF-8 |
-| `isWhitespace(u32 value)` | Свойство White_Space Unicode 17.0 |
+| `isScalar(u32 value)` | Checks `0..10FFFF`, excluding surrogates `D800..DFFF` |
+| `decodeUTF8(string bytes, usize offset)` | Returns `DecodeResult { codePoint, nextByte, valid }` |
+| `isValidUTF8(string bytes)` | Strictly validates the whole string |
+| `encodeUTF8(u32 value)` | Encodes a scalar value and replaces invalid values with U+FFFD |
+| `sanitizeUTF8(string bytes)` | Replaces malformed maximal subsequences with U+FFFD (`�`) |
+| `countCodePoints(string bytes)` | Counts code points using the same replacement rules |
+| `tryFromUTF8(string bytes)` | Returns `uString?`, with `null` for invalid UTF-8 |
+| `isWhitespace(u32 value)` | Checks the Unicode 17.0 White_Space property |
 
-Декодер проверяет байты продолжения, минимальную длину кодирования, диапазон Unicode и запрет суррогатов. При смещении за концом `valid == false`, `nextByte == offset`; иначе декодер всегда продвигается вперёд.
+The decoder checks continuation bytes, minimum encoding length, Unicode range, and surrogate exclusion. At or beyond the end, it returns `valid == false` and `nextByte == offset`. Otherwise it always advances.
 
 ## uString
 
-Конструктор `uString(string bytes = "")` исправляет повреждённый ввод. Для строгого приёма используй `tryFromUTF8`. Класс поддерживает обычное уникальное владение Less. `as string` и `toUTF8()` возвращают владеющую копию байтов.
+`uString(string bytes = "")` repairs invalid input. Use `tryFromUTF8` for strict validation. The class follows the usual unique ownership rules. `as string` and `toUTF8()` return an owned byte copy.
 
-| Метод | Результат |
+| Method | Result |
 | --- | --- |
-| `byteCount() const` | Размер в байтах |
-| `codePointCount() const` | Число кодовых точек |
-| `empty() const` | Пустая ли строка |
-| `equals(uString other) const` | Побайтовое равенство UTF-8, без нормализации |
-| `codePointAt(index) const` | `u32?`, null при неверном индексе |
-| `toCodePoints() const` | Владеющий `u32[]` |
-| `substring(first, count) const` | `uString?`, null при выходе за границы |
-| `appendUTF8(string bytes)` | Добавляет текст, исправляя повреждённый UTF-8 |
-| `append(uString other)` | Добавляет другую Unicode-строку без перемещения аргумента |
-| `appendCodePoint(u32 value)` | Добавляет допустимую кодовую точку, иначе false без изменения |
-| `insert(index, string bytes)` | Вставляет исправленный UTF-8; false при неверном индексе |
-| `erase(first, count)` | Удаляет кодовые точки; false при неверном диапазоне |
-| `replace(index, u32 value)` | Заменяет целую кодовую точку, в том числе на значение другой длины |
+| `byteCount() const` | Size in bytes |
+| `codePointCount() const` | Number of code points |
+| `empty() const` | Whether the string is empty |
+| `equals(uString other) const` | Byte-for-byte equality without normalization |
+| `codePointAt(index) const` | `u32?`, with `null` for an invalid index |
+| `toCodePoints() const` | Owned `u32[]` |
+| `substring(first, count) const` | `uString?`, with `null` for an invalid range |
+| `appendUTF8(string bytes)` | Appends text after repairing invalid UTF-8 |
+| `append(uString other)` | Appends text without moving the argument |
+| `appendCodePoint(u32 value)` | Appends a valid code point or returns false without mutation |
+| `insert(index, string bytes)` | Inserts repaired UTF-8 or returns false for an invalid index |
+| `erase(first, count)` | Removes code points or returns false for an invalid range |
+| `replace(index, u32 value)` | Replaces one code point, even if its encoded length differs |
 
-`substring`, `insert`, `erase` и `replace` сохраняют корректность UTF-8. Пустой диапазон в конце допустим, доступ к элементу за концом — нет. Вставка/удаление выполняются за O(n); поиск произвольной кодовой точки также O(n). `byteCount` работает за O(1). Графемные кластеры, нормализация, Unicode case folding и локализованная сортировка пока не реализованы. Например, `e` + комбинируемое ударение — две кодовые точки, хотя выглядит как одна буква.
+`substring`, `insert`, `erase`, and `replace` preserve valid UTF-8. An empty range at the end is valid. Accessing an element at or after the end is invalid. Insertion, deletion, and locating a code point take O(n). `byteCount` is O(1). Grapheme segmentation, normalization, case folding, and locale-aware sorting are unavailable. For example, `e` plus a combining accent uses two code points.
 
-Добавлены const-методы `find`, `contains`, `startsWith`, `endsWith`, `split`, `trim`, `replace(needle, replacement)` и парсеры `parseInt`, `parseFloat`, `parseDouble`, `parseBool`. `find` считает позиции по кодовым точкам, `split` возвращает `Array<uString>`, текстовый `replace` возвращает новую строку. Старый изменяющий `replace(index, u32)` сохранён. Для результатов `split` подключи `std.array`. Полные правила и примеры: [text.md](text.md).
+Read-only methods include `find`, `contains`, `startsWith`, `endsWith`, `split`, `trim`, `replace(needle, replacement)`, `parseInt`, `parseFloat`, `parseDouble`, and `parseBool`. `find` returns a code-point offset. `split` returns `Array<uString>`, so import `std.array` to work with the result. The text replacement returns a new string. `replace(index, u32)` still mutates one code point. [Detailed text API](text.md)
 
-Синтаксис `method(...) const` добавлен в компилятор, чтобы методы чтения можно было вызывать через неизменяемое заимствование объекта.
+`method(...) const` allows the method to be called through a read-only borrow.
 
-## Консоль
+## Console
 
-`std.console` использует `std.unicode` для проверки и исправления текста. Существующие функции сохранены:
+`std.console` uses `std.unicode` to validate and repair text. The existing I/O functions support Unicode.
 
 ```text
-console.write("Привет!");
+console.write("Hello!");
 console.writeLine(42);
-console.writeLine(text);         # uString или объект со string operator as()
-string bytes = console.read();   # корректный UTF-8
+console.writeLine(text);         # A uString or an object with string operator as().
+string bytes = console.read();   # Valid UTF-8.
 uString line = console.readUnicode();
 ```
 
-`write` и `writeLine` возвращают bool: успех записи. Строковые аргументы заимствуются без копирования параметра; другие типы форматируются через `as string`. `read`/`readUnicode` читают до LF, убирают завершающий CR в CRLF и исправляют повреждённый UTF-8. Отдельный CR внутри строки сохраняется. Пустая строка и EOF могут давать пустой результат; `eof()` и `inputError()` позволяют различить состояние потока. Кодировка повреждённых данных не считается ошибкой I/O — применяется замена U+FFFD.
+`write` and `writeLine` return a boolean indicating success. They borrow string arguments and format other types with `as string`. `read` and `readUnicode` read through LF, strip the trailing CR of CRLF, and repair invalid UTF-8. They preserve a standalone CR inside the line. An empty result can mean an empty line or end of file. Use `eof()` and `inputError()` to distinguish stream states. Invalid UTF-8 is replaced with U+FFFD without reporting an I/O error.
 
-На Windows интерактивный ввод/вывод использует `ReadConsoleW` и `WriteConsoleW` с преобразованием UTF-16 ↔ UTF-8. Ручное изменение `chcp` не требуется. Для перенаправленных файлов и каналов используются байты UTF-8 без BOM. Нативная граница находится в `include/less_console.hpp`; она подключается только программам, использующим функции консоли. На других системах предусмотрен байтовый stdio fallback, но основная проверенная платформа — Windows x64.
+Interactive Windows I/O uses `ReadConsoleW` and `WriteConsoleW`, converting between UTF-16 and UTF-8 without changing `chcp`. Redirected files and pipes use UTF-8 without a BOM. `include/less_console.hpp` provides the native boundary for programs that use console functions. Other platforms have a byte-oriented stdio fallback. Windows x64 is the primary tested platform.
 
 ```powershell
 .\build\lessc.exe examples\unicode.les -I library -o build\unicode.exe
 .\build\unicode.exe
 ```
 
-## Проверки и источники
+## Tests and references
 
-Тест `tests/unicode.py` проверяет кодовые точки, редактирование, границы, NUL, сравнивает обработку ошибочного UTF-8 с Python, проверяет каналы и создаёт скрытую Windows-консоль для настоящих Wide API. В частности, проверяется суррогатная пара на границе входного буфера.
+`tests/unicode.py` covers code points, editing, bounds, NUL, invalid UTF-8 against Python, and pipes. It also creates a hidden Windows console to exercise the Wide APIs, including a surrogate pair at a buffer boundary.
 
-- [Unicode: правила UTF-8, раздел 3.9](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)
-- [Microsoft: Console I/O и перенаправленные handles](https://learn.microsoft.com/en-us/windows/console/high-level-console-input-and-output-functions)
-- [Unicode: графемные кластеры](https://www.unicode.org/reports/tr29/)
+- [Unicode UTF-8 rules, section 3.9](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)
+- [Microsoft console I/O and redirected handles](https://learn.microsoft.com/en-us/windows/console/high-level-console-input-and-output-functions)
+- [Unicode grapheme cluster rules](https://www.unicode.org/reports/tr29/)
