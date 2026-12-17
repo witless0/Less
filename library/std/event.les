@@ -1,6 +1,8 @@
 import std.memory;
 import std.internal.core;
 import std.collections;
+
+export annotation EventHandler targets(function) {}
 # Type erasure is ordinary Less virtual dispatch. The callback's concrete closure
 # is stored in a one-element owning array, so it need not be default-constructible.
 abstract class EventCallback {
@@ -19,7 +21,7 @@ export class Signal<T> {
     private u64 next=1;private usize depth=0;
     private void compact(){
         usize i=0;while i<slots.size(){
-            if unsafe !(*slots[i].value).active {unsafe {memory.dispose((*slots[i].value).callback);memory.dispose(slots[i].value);}slots.removeAt(i);}
+            if unsafe !(*slots[i].value).active {unsafe {std.memory.dispose((*slots[i].value).callback);std.memory.dispose(slots[i].value);}slots.removeAt(i);}
             else{i+=1;}
         }
     }
@@ -27,12 +29,12 @@ export class Signal<T> {
     private Signal(const &Signal<T> source) {}
     ~Signal(){clear();}
     u64 connect<F>(escapes F callback){
-        if next==0{core.___panic("event connection id exhausted");}
-        TypedEventCallback<T,F>* typed=unsafe memory.create<TypedEventCallback<T,F>>(callback);
-        if typed==null{core.___panic("callback allocation failed");}
+        if next==0{std.internal.core.___panic("event connection id exhausted");}
+        TypedEventCallback<T,F>* typed=unsafe std.memory.create<TypedEventCallback<T,F>>(callback);
+        if typed==null{std.internal.core.___panic("callback allocation failed");}
         EventCallback* erased=unsafe typed as EventCallback*;
-        EventSlot* slot=unsafe memory.create<EventSlot>(next,erased,true,false);
-        if slot==null{unsafe memory.dispose(typed);core.___panic("event slot allocation failed");}
+        EventSlot* slot=unsafe std.memory.create<EventSlot>(next,erased,true,false);
+        if slot==null{unsafe std.memory.dispose(typed);std.internal.core.___panic("event slot allocation failed");}
         slots.push(EventSlotPointer(slot));next+=1;return next-1;
     }
     u64 once<F>(escapes F callback){u64 id=connect(callback);unsafe (*slots[slots.size()-1].value).once=true;return id;}
@@ -50,7 +52,7 @@ export class Signal<T> {
             EventSlot* slot=snapshot[i].value;
             unsafe {if (*slot).active{
                 if (*slot).once{(*slot).active=false;}
-                (*(*slot).callback).invoke(core.___objectAddress(value));
+                (*(*slot).callback).invoke(std.internal.core.___objectAddress(value));
             }}
         }
         depth-=1;if depth==0{compact();}

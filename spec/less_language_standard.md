@@ -217,6 +217,8 @@ All numeric types have fixed, deterministic bit-widths across all targets:
 
 5. **Flow-Sensitive Typing:** Checking a nullable variable against `null` automatically promotes it to non-nullable inside the guarded scope.
 
+6. **Nullable class borrows:** A local `Player?` owns its value when present. A parameter declared `Player? target` borrows for reading by default. `Player?&` and `const Player?&` explicitly denote writable and read-only nullable borrows. A borrow of a derived instance through a base type preserves virtual dispatch. Borrowing does not extend the lifetime of an instance.
+
 ### 3.4. Composite and Aggregate Types
 
 1. **Tuples:**
@@ -279,7 +281,7 @@ All numeric types have fixed, deterministic bit-widths across all targets:
 
   * Stored inline (on the stack or directly inside a containing struct/array).
 
-  * Copied by value unless passed via `&Type`.
+  * Local variables store the value directly. An ordinary parameter borrows its argument for reading, as specified in section 4.5.
 
   * Zero vtable overhead, zero heap allocation, no object header.
 
@@ -297,27 +299,27 @@ All numeric types have fixed, deterministic bit-widths across all targets:
 
 * **Prohibition of Partial Moves:** Moving individual fields out of a `class` or `struct` instance (e.g., `var w = e.window;`) is strictly prohibited. Accessing fields of an existing instance without moving ownership is performed via non-moving references (`&e.window`). To extract and replace an inner field, the explicit standard library swap function `std.memory.replace(&e.field, new_value)` MUST be used.
 
-### 4.2. Universal Reference Syntax (`&Type` and `const &Type`)
+### 4.2. Universal Reference Syntax (`Type&` and `const Type&`)
 
 Less integrates reference semantics directly into the type system using the `&` type constructor:
 
-1. **Mutable Reference (`&Type`):**
+1. **Mutable Reference (`Type&`):**
 
-   * Because Less is mutable by default, `&Type` denotes a mutable non-moving borrow:
+   * Because Less is mutable by default, `Type&` denotes a mutable non-moving borrow:
 
      ```
      Window w((1920, 1080), "Main Window");
-     &Window winRef = w; # w remains owner and valid; winRef can mutate w
+     Window& winRef = w; # winRef borrows w and can mutate it
      winRef.style.fullscreen = true;
      
      ```
 
-2. **Immutable Reference (`const &Type`):**
+2. **Immutable Reference (`const Type&`):**
 
    * Read-only borrow:
 
      ```
-     const &Window readOnlyRef = w;
+     const Window& readOnlyRef = w;
      # readOnlyRef.style.fullscreen = false; # COMPILER ERROR
      
      ```
@@ -326,7 +328,9 @@ Less integrates reference semantics directly into the type system using the `&` 
 
 * **Escape Analysis Rule:** The compiler statically checks the origin of all `&Type` references and slices (`T[..]`).
 
-* A function is statically prohibited from returning a slice or `&Type` that points to local stack memory (e.g., `int[64] stack; return stack[0..10];` is rejected at compile time).
+* A function is statically prohibited from returning a slice or `Type&` that points to local stack memory (e.g., `int[64] stack; return stack[0..10];` is rejected at compile time).
+
+* A tracked borrow restricts operations that would invalidate any of its possible origins. The compiler may release that restriction after the last possible use. An alias, deferred action, or later loop iteration can keep the borrow live.
 
 * Slices and `&Type` references may only be returned if they originate from heap allocations, function arguments with equal or greater lifetimes, or memory arenas enclosing the caller.
 
@@ -348,13 +352,17 @@ Less integrates reference semantics directly into the type system using the `&` 
   
   ```
 
-### 4.5. ABI Parameter Passing Rules (Automatic ABI Optimization)
+### 4.5. Parameter Passing and the Native ABI
 
-1. **Pass-by-Value (Registers):** Scalars and small structs ($\le 16$ bytes, e.g., `Vector2`) are automatically passed **by value in CPU registers**.
+1. **Primitive values:** Ordinary scalar parameters are passed by value.
 
-2. **Pass-by-Borrow (Const Pointer under the hood):** Structs $> 16$ bytes and class instances are passed by **immutable borrow** without copying.
+2. **Default borrow:** An ordinary parameter of a concrete struct type, class type, or `string` borrows its argument for reading without copying. Struct size does not change this rule. For example, `void inspect(Point point)` borrows the original `Point` value.
 
-3. **Explicit Deep Copy (`new` modifier):** `float parseEquation(new string equation);`.
+3. **Explicit access:** `const Point& point` explicitly requests a read-only borrow. `Point& point` requests a mutable borrow. `new Point point` requests a separate copy, with the type's normal copy rules. The prefix reference spellings `const &Point` and `&Point` are also accepted.
+
+4. **Other parameter forms:** An unconstrained generic parameter written as `T value` follows generic value-passing rules. Explicit `const T&` and `T&` request borrows. Built-in arrays, slices, raw pointers, and coroutine handles retain their own passing rules.
+
+5. **Native calls:** These source-level rules do not prescribe registers or a platform calling convention. An `extern "C"` declaration uses its declared signature and the target C ABI.
 
 ### 4.6. Memory Layout: Alignment and Packing
 
@@ -393,6 +401,8 @@ A function or operator declared with the `unsafe` modifier requires an unsafe co
 * Scoped access blocks use braces: `public: { ... }`, `private: { ... }`.
 
 * **Constructor Disambiguation Rule:** If a member declaration inside a `class` or `struct` has no return type and its identifier exactly matches the enclosing type's name (`Player(...)`), it is semantically bound as `ConstructorDecl`.
+
+* A field whose type lacks a default constructor can be initialized at its declaration or by an assignment at the beginning of each constructor. Such assignments follow an optional `super(...)` call and follow field declaration order. The initializer may use parameters and functions that do not need the partially constructed receiver. After initialization, an assignment to that field uses its ordinary assignment rules.
 
 ### 5.2. Static Classes (`static class`)
 
@@ -606,6 +616,10 @@ Enables direct, zero-overhead calling of C and C++ ABI libraries.
 
 3. **Import Forms:** `import std.window;`, `import * from std.math;`, `import { Texture, Shader } from std.graphics;`.
 
+4. A whole-module import without `as` uses its full path as a qualifier. For `import std.window;`, write `std.window.Window` or refer to the visible exported name `Window` directly. Use `import std.window as win;` for `win.Window`. No alias is derived from the final path segment.
+
+5. A single-segment import that resolves to a sibling file uses a leading dot at the point of use. With `import input;`, write `.input.InputController` or use the imported name `InputController` directly. An explicit alias replaces the qualifier.
+
 ## 11. Standard Library Reference (`std.*`)
 
 | **Module** | **Description** | **Key Types / Functions** | 
@@ -637,8 +651,8 @@ TopLevelDecl    ::= ImportDecl
                   | FunctionDecl 
                   | VarDecl ;
 
-ImportDecl      ::= "import" ( "*" "from" DottedName 
-                             | "{" IdentifierList "}" "from" DottedName 
+ImportDecl      ::= "import" ( "*" "from" DottedName
+                             | "{" IdentifierList "}" "from" DottedName
                              | DottedName [ "as" Identifier ] ) ";" ;
 
 ExportDecl      ::= "export" ( ClassDecl | StructDecl | EnumDecl | InterfaceDecl | FunctionDecl | VarDecl ) ;

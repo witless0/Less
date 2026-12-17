@@ -5,19 +5,19 @@ int main() {
     # Read-only transformations return independent values.
     const string greeting = "Привет, Straße!";
     string upper = greeting.toUpper();
-    console.writeLine(greeting);
-    console.writeLine(upper);
+    std.console.writeLine(greeting);
+    std.console.writeLine(upper);
 
     # Offsets count bytes. Mutable methods return the original receiver.
     string word = "--example--";
     string middle = word.substring(2, 7);
     word.cut(2, 7).makeUpper();
-    console.writeLine(middle);
-    console.writeLine(word);
-    console.writeLine(word.isUpper());
+    std.console.writeLine(middle);
+    std.console.writeLine(word);
+    std.console.writeLine(word.isUpper());
 
     string independent = greeting.copy();
     independent.makeLower();
-    console.writeLine(independent);
+    std.console.writeLine(independent);
     return 0;
 }

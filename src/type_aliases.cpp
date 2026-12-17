@@ -20,7 +20,7 @@ D Emitter::aliasDecl(const std::string &name, const std::string &moduleName) con
                             return alias;
     return {};
 }
-Type Emitter::expandAlias(Type input, const std::set<std::string> &parameters) const {
+Type Emitter::expandAlias(Type input, const std::set<std::string> &parameters, const std::string &module) const {
     using Bindings = std::map<std::string, Type>;
     const auto qualify = [](Type target, const Type &use) {
         if (use.pointer && (target.pointer || !target.arrays.empty()))
@@ -73,6 +73,6 @@ Type Emitter::expandAlias(Type input, const std::set<std::string> &parameters) c
         type.name = name;
         unbound.emplace(name, std::move(type));
     }
-    return expand(input, currentModule, unbound);
+    return expand(input, module.empty() ? currentModule : module, unbound);
 }
 } // namespace less

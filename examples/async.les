@@ -1,16 +1,16 @@
 import std.task;
 import std.console;
 async int twice(int value) {
-    await task.delay(0.001);
+    await std.task.delay(0.001);
     return value * 2;
 }
 async int main() {
     try {
-        int value = await task.withTimeout(twice(21), 1.0);
-        console.writeLine(value as string);
+        int value = await std.task.withTimeout(twice(21), 1.0);
+        std.console.writeLine(value as string);
         return value == 42 ? 0 : 1;
     } catch (TaskTimeout error) {
-        console.writeLine("Timed out after " + (error.seconds as string) + " s");
+        std.console.writeLine("Timed out after " + (error.seconds as string) + " s");
         return 2;
     }
 }

@@ -63,7 +63,7 @@ std::string typeName(const Type &t) {
     if (t.nullable)
         result += '?';
     for (const auto &dimension : t.arrays)
-        result += '[' + dimension + ']';
+        result += '[' + (inferredExtent(dimension) ? std::string("_") : dimension) + ']';
     if (t.reference)
         result += '&';
     if (!t.taskErrors.empty()) {
@@ -95,7 +95,7 @@ static std::string typeJson(const Type &t) {
     for (std::size_t i = 0; i < t.arrays.size(); ++i) {
         if (i)
             result += ',';
-        result += quote(t.arrays[i]);
+        result += quote(inferredExtent(t.arrays[i]) ? "_" : t.arrays[i]);
     }
     return result + "],\"reference\":" + (t.reference ? "true" : "false") +
            ",\"constant\":" + (t.constant ? "true" : "false") +
@@ -133,8 +133,8 @@ std::string Analysis::symbolId(D declaration) const {
     return loc.file + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.column) + ":" + d->name;
 }
 void Analysis::error(Location loc, const std::string &message, const std::string &code, ErrorFix fix,
-                     std::size_t width) {
-    issue(std::move(loc), message, code, 1, std::move(fix), width);
+                     std::size_t width, std::vector<DiagnosticNote> notes) {
+    issue(std::move(loc), message, code, 1, std::move(fix), width, std::move(notes));
 }
 void Analysis::warning(Location loc, const std::string &message, const std::string &code, ErrorFix fix) {
     issue(std::move(loc), message, code, 2, std::move(fix));
@@ -145,16 +145,18 @@ bool Analysis::hasErrors() const {
     });
 }
 void Analysis::issue(Location loc, const std::string &message, const std::string &code, int severity,
-                     ErrorFix fix, std::size_t width) {
+                     ErrorFix fix, std::size_t width, std::vector<DiagnosticNote> notes) {
     if (diagnostics.size() >= 100)
         return;
     for (const auto &issue : diagnostics)
         if (issue.loc.file == loc.file && issue.loc.line == loc.line && issue.loc.column == loc.column &&
             issue.message == message)
             return;
-    diagnostics.push_back({loc, message, code, severity, std::move(fix), width});
+    diagnostics.push_back({loc, message, code, severity, std::move(fix), width, std::move(notes)});
 }
 static std::string kindName(D d) {
+    if (d->has("__annotation"))
+        return "annotation";
     if (d->has("__type_parameter"))
         return "typeParameter";
     switch (d->kind) {
@@ -285,7 +287,24 @@ std::string Analysis::json() const {
                   quote(d->has("private")     ? "private"
                         : d->has("protected") ? "protected"
                                               : "public") +
-                  ",\"parameters\":[";
+                  ",\"annotations\":[";
+        for (std::size_t i = 0; i < d->annotations.size(); ++i) {
+            const auto &use = d->annotations[i];
+            if (i)
+                output += ',';
+            output += "{\"name\":" + quote(use.name) + ",\"target\":" + quote(symbolId(use.declaration)) +
+                      ",\"values\":{";
+            for (std::size_t j = 0; use.declaration && j < use.values.size(); ++j) {
+                if (j)
+                    output += ',';
+                auto value = use.values[j];
+                const auto text = value ? value->text + (value->kind == Expr::Unary ? value->children[0]->text : "")
+                                        : "";
+                output += quote(use.declaration->members[j]->name) + ':' + quote(text);
+            }
+            output += "}}";
+        }
+        output += "],\"parameters\":[";
         bool firstParam = true;
         for (auto p : d->params) {
             if (p->name == "__self")
@@ -349,6 +368,18 @@ std::string Analysis::json() const {
         output += "{\"path\":" + quote(issue.loc.file) + ",\"range\":" + range(issue.loc, issue.width) +
                   ",\"severity\":" + std::to_string(issue.severity) + ",\"code\":" + quote(issue.code) +
                   ",\"message\":" + quote(issue.message);
+        if (!issue.notes.empty()) {
+            output += ",\"relatedInformation\":[";
+            bool firstNote = true;
+            for (const auto &note : issue.notes) {
+                if (!firstNote)
+                    output += ',';
+                firstNote = false;
+                output += "{\"path\":" + quote(note.location.file) + ",\"range\":" +
+                          range(note.location, 1) + ",\"message\":" + quote(note.message) + '}';
+            }
+            output += ']';
+        }
         const auto &fix = issue.errorFix;
         if (!fix.types.empty() || !fix.awaitReceiver.file.empty() ||
             (issue.code == "S_UNSAFE_REQUIRED" && !fix.beforeStatement.file.empty())) {

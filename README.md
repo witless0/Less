@@ -1,6 +1,8 @@
 # Less compiler
 
-Less is a compiled programming language for Windows x64. The compiler accepts `.les`, `.lss`, and `.less` files and produces native `.exe` and `.obj` files. See the [0.1.0-alpha.3 quick start](docs/releases/v0.1.0-alpha.3.md) for the SDK and the compatible VS Code extension, version 0.4.0.
+Less is a compiled programming language for Windows x64. The compiler accepts `.les`, `.lss`, and `.less` files and produces native `.exe` and `.obj` files. See the [0.1.0-alpha.5 notes](docs/releases/v0.1.0-alpha.5.md) for the SDK and the compatible VS Code extension, version 0.4.3.
+
+[Learn Less](docs/tutorial.md) is a chapter-by-chapter course from your first executable to a tested, multi-file combat simulation.
 
 The standard library is written in Less in `library/std`. Alternative libraries can access platform operations through `extern "runtime.*"`. See the [standard library reference](docs/standard-library.md).
 
@@ -57,7 +59,7 @@ $LASTEXITCODE
 
 [Type aliases](docs/type-aliases.md) covers `export type Vec2f = Vector2<float>;`, imports, generic specializations, and editor navigation.
 
-See [array initializer lists](docs/array-initializers.md) for fixed and dynamic arrays.
+See [array initializer lists](docs/array-initializers.md) for inferred fixed lengths and [annotations and type queries](docs/annotations-reflection.md) for custom annotations, event dispatch, and live instance queries.
 
 ## Build from source
 

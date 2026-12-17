@@ -48,6 +48,21 @@ void Emitter::prepareTypes() {
             index(d, "");
 
     std::function<void(Type &, bool)> normalizeType = [&](Type &t, bool keepThis) {
+        const auto dot = t.name.find_last_of('.');
+        if (dot != std::string::npos) {
+            auto import = moduleImport(t.name.substr(0, dot));
+            auto qualified = moduleExport(import, t.name.substr(dot + 1));
+            if (!isRecord(qualified) && (!qualified || qualified->kind != Decl::TypeAlias))
+                throw Diagnostic(t.loc, "unknown qualified type '" + t.name + "'", "S_MODULE_QUALIFIER");
+            for (auto &arg : t.args)
+                normalizeType(arg, false);
+            t.name = typeKey(qualified);
+            if (qualified->kind == Decl::TypeAlias)
+                t = expandAlias(t, {}, import->name);
+            else
+                t.recordFile = qualified->loc.file;
+            return;
+        }
         bool generic = false;
         for (const auto &scope : genericScopes)
             generic |= scope.contains(t.name);

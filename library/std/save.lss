@@ -23,18 +23,18 @@ export exception SaveWriteError {
 
 export bool writeSave(string path, int version, string payload) {
     if version < 0 { return false; }
-    string temporary = path + ".tmp-" + (core.___entropy() as string);
+    string temporary = path + ".tmp-" + (std.internal.core.___entropy() as string);
     string record = "LESS-SAVE " + (version as string) + "\n" + payload;
-    if io.writeText(temporary, record).ok && io.rename(temporary, path) { return true; }
-    io.remove(temporary);
+    if std.io.writeText(temporary, record).ok && std.io.rename(temporary, path) { return true; }
+    std.io.remove(temporary);
     return false;
 }
 
 export async void writeSaveAsync(new string path, int version, new string payload) throws SaveWriteError {
     if version < 0 { throw SaveWriteError(path, "invalid save version"); }
-    var worker = core.___background<bool>(
+    var worker = std.internal.core.___background<bool>(
         [new path, new version, new payload]() -> writeSave(path, version, payload));
-    while !worker.___ready() { await task.delay(0.001); }
+    while !worker.___ready() { await std.task.delay(0.001); }
     if !worker.___get() { throw SaveWriteError(path, "cannot write or replace save"); }
 }
 
@@ -50,7 +50,7 @@ SaveRecord decodeSaveRecord(string text) {
 }
 
 export SaveRecord readSaveRecord(string path, usize maxBytes = 16777216) {
-    var file = io.readText(path, maxBytes);
+    var file = std.io.readText(path, maxBytes);
     if !file.ok { return SaveRecord(false, 0, ""); }
     return decodeSaveRecord(file.text);
 }
@@ -64,12 +64,12 @@ string checkedPayload(string path, int version, string text) throws InvalidSave 
 
 export string readSaveChecked(string path, int version, usize maxBytes = 16777216)
     throws (FileNotFound, FileReadError, InvalidSave) {
-    return checkedPayload(path, version, io.readTextChecked(path, maxBytes));
+    return checkedPayload(path, version, std.io.readTextChecked(path, maxBytes));
 }
 
 export async string readSaveAsync(new string path, int version, usize maxBytes = 16777216)
     throws (FileNotFound, FileReadError, InvalidSave) {
-    string raw = await io.readTextAsync(path, maxBytes);
+    string raw = await std.io.readTextAsync(path, maxBytes);
     return checkedPayload(path, version, raw);
 }
 

@@ -63,7 +63,8 @@ jobs:
         run: |
           $tag = @()
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = @('--tag', $env:GITHUB_REF_NAME) }
-          python tools/package_release.py --build build --vsix build/less-language-tools-0.4.0.vsix --output build/release @tag
+          $editorVersion = (Get-Content -Raw editors/vscode-less/package.json | ConvertFrom-Json).version
+          python tools/package_release.py --build build --vsix "build/less-language-tools-$editorVersion.vsix" --output build/release @tag
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: less-windows-release

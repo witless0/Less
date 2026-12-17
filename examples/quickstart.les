@@ -1,0 +1,5 @@
+import std.console;
+
+int main() {
+    return std.console.writeLine("Hello, Less! ✓") ? 0 : 1;
+}

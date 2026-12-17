@@ -21,11 +21,11 @@ class Counter {
 };
 
 int main() {
-    console.writeLine(describe(7));
-    console.writeLine(describe("Less"));
+    std.console.writeLine(describe(7));
+    std.console.writeLine(describe("Less"));
 
     Counter counter;
     counter.add(2).add("abc");
-    console.writeLine(counter.value == 5 ? "Done" : "Error");
+    std.console.writeLine(counter.value == 5 ? "Done" : "Error");
     return 0;
 }

@@ -17,7 +17,7 @@ bool reserved(const std::string &name) {
         "packed",    "offsetof", "if",       "else",      "while",    "for",     "in",         "break",
         "continue",  "return",   "switch",   "case",      "default",  "try",     "catch",      "throw",
         "throws",    "async",    "await",    "comptime",  "true",     "false",   "null", "defer", "test", "delegate",
-        "exception", "escapes", "invalidates"};
+        "exception", "escapes", "invalidates", "annotation"};
     return words.contains(name);
 }
 bool Decl::has(const std::string &s) const {
@@ -207,7 +207,7 @@ std::vector<Token> lex(const std::string &source, const std::string &file) {
             continue;
         }
         static const std::vector<std::string> operators = {
-            "..=", "^^=", "<<=", ">>=", "?.", "??", "->", "..", "==", "!=", "<=", ">=", "&&", "||",
+            "..=", "^^=", "<<=", ">>=", "?.", "::", "??", "->", "..", "==", "!=", "<=", ">=", "&&", "||",
             "^^",  "<<",  ">>",  "+=",  "-=", "*=", "/=", "%=", "^=", "&=", "|=", "++", "--"};
         bool matched = false;
         for (const auto &op : operators)

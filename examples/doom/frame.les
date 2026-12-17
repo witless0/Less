@@ -27,8 +27,8 @@ export class DoomFrame {
         if x>=0 && y>=0 && x<DOOM_WIDTH && y<DOOM_HEIGHT {pixels[y*DOOM_WIDTH+x]=color;}
     }
     void rect(int x,int y,int width,int height,u32 color) {
-        int left=math.max(0,x) as int; int top=math.max(0,y) as int;
-        int right=math.min(DOOM_WIDTH,x+width) as int; int bottom=math.min(DOOM_HEIGHT,y+height) as int;
+        int left=std.math.max(0,x) as int; int top=std.math.max(0,y) as int;
+        int right=std.math.min(DOOM_WIDTH,x+width) as int; int bottom=std.math.min(DOOM_HEIGHT,y+height) as int;
         for row in top..bottom {for column in left..right {pixels[row*DOOM_WIDTH+column]=color;}}
     }
     bool savePPM(string path) const {
@@ -41,7 +41,7 @@ export class DoomFrame {
             image+=(((color>>8)&255) as char) as string;
             image+=((color&255) as char) as string;
         }
-        var result=io.writeText(path,image);
+        var result=std.io.writeText(path,image);
         return result.ok;
     }
 };

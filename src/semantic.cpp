@@ -69,6 +69,43 @@ static bool record(D d) {
     return d && (d->kind == Decl::Class || d->kind == Decl::Struct || d->kind == Decl::Interface ||
                  d->kind == Decl::Enum);
 }
+static bool usesConstructorReceiver(E e, S s = {}) {
+    if (s) {
+        if (s->declaration &&
+            (usesConstructorReceiver(s->declaration->initializer) ||
+             std::any_of(s->declaration->constructorArgs.begin(), s->declaration->constructorArgs.end(),
+                         [](E argument) { return usesConstructorReceiver(argument); })))
+            return true;
+        return std::any_of(s->expressions.begin(), s->expressions.end(),
+                           [](E value) { return usesConstructorReceiver(value); }) ||
+               std::any_of(s->children.begin(), s->children.end(),
+                           [](S child) { return usesConstructorReceiver({}, child); });
+    }
+    if (!e)
+        return false;
+    if (e->kind == Expr::Name) {
+        auto d = e->resolved;
+        if (e->text == "this" || (d && !d->owner.empty() && !d->has("static") &&
+            (d->kind == Decl::Variable || d->kind == Decl::Property || d->kind == Decl::Function)))
+            return true;
+    }
+    return std::any_of(e->captures.begin(), e->captures.end(), [](const auto &capture) {
+               return capture == "this" || capture == "&this" || capture == "new this";
+           }) || usesConstructorReceiver({}, e->body) ||
+           std::any_of(e->children.begin(), e->children.end(),
+                       [](E child) { return usesConstructorReceiver(child); });
+}
+template <class T> class ScopedState {
+    T &slot;
+    T previous;
+
+  public:
+    explicit ScopedState(T &value, T replacement = {})
+        : slot(value), previous(std::exchange(value, std::move(replacement))) {}
+    ~ScopedState() { slot = std::move(previous); }
+    ScopedState(const ScopedState &) = delete;
+    ScopedState &operator=(const ScopedState &) = delete;
+};
 static bool panics(S s) {
     if (s->kind != Statement::Expression || s->expressions.empty() ||
         s->expressions[0]->kind != Expr::Call)
@@ -128,7 +165,8 @@ void SemanticAnalyzer::recover(Location loc, const std::function<void()> &body) 
     try {
         body();
     } catch (const Diagnostic &error) {
-        result.error(error.location, error.what(), error.code.empty() ? "S_TYPE" : error.code);
+        result.error(error.location, error.what(), error.code.empty() ? "S_TYPE" : error.code,
+                     {}, 1, error.notes);
         result.complete = false;
         context.scopes = scopes;
         context.nonnull = nonnull;
@@ -147,6 +185,8 @@ void SemanticAnalyzer::recover(Location loc, const std::function<void()> &body) 
     (void)loc;
 }
 void SemanticAnalyzer::withUnsafe(Location loc, const std::function<void()> &body) {
+    if (denyUnsafe)
+        throw Diagnostic(loc, "unsafe is disabled by --deny-unsafe", "S_UNSAFE_FORBIDDEN");
     const auto previousIssues = result.diagnostics.size();
     UnsafeScope scope(context.unsafeDepth);
     unsafeUses.push_back(false);
@@ -258,36 +298,10 @@ void SemanticAnalyzer::checkErrors(const std::vector<Type> &errors, Location loc
     result.complete = false;
 }
 D SemanticAnalyzer::moduleAlias(const std::string &alias) const {
-    for (auto &module : context.modules)
-        if (module.name == context.currentModule)
-            for (auto d : module.declarations)
-                if (d->kind == Decl::Import) {
-                    auto name = d->alias;
-                    if (name.empty() && d->importedNames.empty() && !d->wildcard)
-                        name = d->name.substr(d->name.find_last_of('.') + 1);
-                    if (name == alias)
-                        return d;
-                }
-    return {};
+    return context.moduleImport(alias);
 }
 D SemanticAnalyzer::moduleMember(const std::string &alias, const std::string &member) const {
-    auto import = moduleAlias(alias);
-    if (!import)
-        return {};
-    if (!import->importedNames.empty() &&
-        std::find(import->importedNames.begin(), import->importedNames.end(), member) == import->importedNames.end())
-        return {};
-    for (auto &module : context.modules)
-        if (module.name == import->name)
-            for (auto d : module.declarations) {
-                if (d->name == member && d->exported)
-                    return d;
-                if (d->kind == Decl::Extern)
-                    for (auto function : d->members)
-                        if (function->name == member && function->exported)
-                            return function;
-            }
-    return {};
+    return context.moduleExport(moduleAlias(alias), member);
 }
 D SemanticAnalyzer::name(const std::string &value) const {
     if (auto symbol = context.symbol(value); symbol && symbol->declaration)
@@ -372,6 +386,7 @@ void SemanticAnalyzer::registerSymbol(D d, Type t, const std::string &kind) {
         {d, t, result.symbolId(d), result.symbolId(parent), context.currentModule, kind, first, last});
 }
 void SemanticAnalyzer::bind(D d, Type t, bool parameter) {
+    validateAnnotations(d);
     context.bind(d->name, {t, false, parameter, false, parameter || (context.currentFunction && !d->has("static"))},
                  d->loc);
     context.symbol(d->name)->declaration = d;
@@ -431,11 +446,17 @@ void SemanticAnalyzer::type(const Type &t, Location loc, bool allowStaticClass) 
         "f64",  "usize", "isize", "var",  "this",  "tuple", "map",  "function", "unknown"};
     if (t.empty())
         return;
+    if (std::find(t.arrays.begin(), t.arrays.end(), "_") != t.arrays.end())
+        throw Diagnostic(loc, "T[_] requires an initializer list or a deduced parameter", "S_ARRAY_EXTENT");
     if (t.name == "Task" && t.args.size() == 1 && containsBorrow(t.args[0]))
         throw Diagnostic(loc, "Task payload must own its storage; references, slices and borrowed aggregates "
                               "are not supported");
-    if (!builtin.contains(t.name)) {
-        auto d = typeDeclaration(t.name);
+    if (t.name == "InstanceHandle") {
+        if (t.args.size() != 1 || !context.classType(t.args.front()))
+            throw Diagnostic(loc, "InstanceHandle requires one class type argument", "S_REFLECTION");
+        context.usesInstances = true;
+    } else if (!builtin.contains(t.name)) {
+        auto d = t.recordFile.empty() ? typeDeclaration(t.name) : context.typeRecord(t);
         if (!d && !t.aliasModule.empty()) {
             auto savedModule = context.currentModule;
             auto savedClass = context.currentClass;
@@ -538,6 +559,8 @@ bool SemanticAnalyzer::assignable(const Type &actual, const Type &expected, E va
         a.constant = b.constant = false;
         return a.name == b.name || b.name == "void";
     }
+    if (context.classBaseDistance(a, b) > 0)
+        return true;
     if (context.typeDecl(a.name) && context.typeDecl(b.name)) {
         auto d = context.typeDecl(a.name);
         std::set<std::string> seen;
@@ -553,9 +576,13 @@ bool SemanticAnalyzer::assignable(const Type &actual, const Type &expected, E va
 }
 void SemanticAnalyzer::requireAssignment(const Type &actual, const Type &expected, E value,
                                          const std::string &purpose) {
+    if (!expected.reference && context.classBaseDistance(actual, expected) > 0 &&
+        (actual.reference || actual.constant || actual.object))
+        throw Diagnostic(value->loc, purpose + ": an owning upcast requires a movable class owner");
     if (expected.reference && !expected.constant && actual.constant)
         throw Diagnostic(value->loc, "cannot bind a mutable reference to a constant");
-    if (expected.reference && !expected.constant && !actual.reference && value && value->kind != Expr::Name &&
+    if (expected.reference && !expected.constant && !actual.reference &&
+        !(expected.nullable && actual.name == "null") && value && value->kind != Expr::Name &&
         value->kind != Expr::Member && value->kind != Expr::Index &&
         !(value->kind == Expr::Unary && (value->text == "*" || value->text == "&")))
         throw Diagnostic(value->loc, "cannot bind mutable reference to a temporary; an lvalue is required");
@@ -622,13 +649,17 @@ Type SemanticAnalyzer::constructor(Type target, const std::vector<E> &arguments,
                 requireAssignment(expression(arguments[i]), chosen->params[i]->type, arguments[i],
                                   "constructor argument");
         }
-    } else if (!arguments.empty() && d->kind == Decl::Struct) {
+    } else if (d->kind == Decl::Struct) {
         std::vector<D> fields;
         for (auto field : d->members)
             if (field->kind == Decl::Variable && !field->has("static"))
                 fields.push_back(field);
         if (arguments.size() > fields.size())
             throw Diagnostic(loc, "too many aggregate constructor arguments");
+        for (std::size_t i = arguments.size(); i < fields.size(); ++i)
+            if (context.fieldNeedsInitialization(fields[i]))
+                throw Diagnostic(loc, "aggregate initialization must supply field '" + fields[i]->name + "'",
+                                 "S_FIELD_INITIALIZATION");
         std::map<std::string, Type> bindings;
         for (std::size_t i = 0; i < d->generics.size() && i < target.args.size(); ++i)
             bindings[d->generics[i]] = target.args[i];
@@ -636,17 +667,31 @@ Type SemanticAnalyzer::constructor(Type target, const std::vector<E> &arguments,
             if (bindings.contains(t.name)) {
                 auto replacement = bindings[t.name];
                 replacement.arrays.insert(replacement.arrays.end(), t.arrays.begin(), t.arrays.end());
+                replacement.reference |= t.reference;
+                replacement.constant |= t.constant;
+                replacement.nullable |= t.nullable;
+                replacement.pointer |= t.pointer;
                 return replacement;
             }
             for (auto &arg : t.args)
                 arg = substitute(arg);
             return t;
         };
-        for (std::size_t i = 0; i < arguments.size(); ++i)
-            requireAssignment(expression(arguments[i]), substitute(fields[i]->type), arguments[i],
-                              "aggregate argument");
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            auto field = substitute(fields[i]->type);
+            const auto actual = expression(arguments[i]);
+            if (!context.unsafeDepth && containsBorrow(field) && actual.name != "null")
+                throw Diagnostic(arguments[i]->loc, "cannot store a borrowed value in an aggregate field",
+                                 "S_LIFETIME", {{fields[i]->nameLoc, "Borrowed field is declared here"}});
+            requireAssignment(actual, field, arguments[i], "aggregate argument");
+        }
     } else if (!arguments.empty())
         throw Diagnostic(loc, "no matching constructor for '" + target.name + "'");
+    else
+        for (auto field : d->members)
+            if (context.fieldNeedsInitialization(field))
+                throw Diagnostic(loc, "class requires a constructor to initialize field '" + field->name + "'",
+                                 "S_FIELD_INITIALIZATION");
     return target;
 }
 Type SemanticAnalyzer::builtin(E value, Type receiver, const std::vector<E> &arguments) {
@@ -656,6 +701,26 @@ Type SemanticAnalyzer::builtin(E value, Type receiver, const std::vector<E> &arg
         if (arguments.size() != size)
             throw Diagnostic(value->loc, "wrong number of arguments for '" + method + "'");
     };
+    if (receiver.name == "InstanceHandle" && receiver.args.size() == 1 && !collection &&
+        (method == "alive" || method == "with")) {
+        arity(method == "with" ? 1 : 0);
+        if (method == "with") {
+            requireUnsafe(value->loc, "visiting a globally tracked instance requires unsafe");
+            const auto invalid = [&] {
+                throw Diagnostic(arguments.front()->loc, "with requires a void callback borrowing the instance",
+                                 "S_REFLECTION");
+            };
+            auto callback = expression(arguments.front());
+            if (callback.name != "function" || callback.args.size() != 2 ||
+                !callback.args.front().reference || callback.args.back().name != "void")
+                invalid();
+            auto parameter = callback.args.front();
+            parameter.reference = parameter.constant = false;
+            if (context.cppType(parameter, true) != context.cppType(receiver.args[0], true))
+                invalid();
+        }
+        return namedType("bool");
+    }
     if ((method == "size" || method == "length") &&
         (collection || receiver.name == "string" || receiver.name == "map")) {
         arity(0);
@@ -757,8 +822,11 @@ D SemanticAnalyzer::resolveOperator(E e, const std::string &op, const Type &rece
                     "operator " + op, e);
     return selected;
 }
-Type SemanticAnalyzer::call(E e) {
+Type SemanticAnalyzer::call(E e, const Type *expected) {
     auto target = e->children[0];
+    if (target->scopeAccess)
+        if (auto reflected = reflectionCall(e); !reflected.empty())
+            return reflected;
     std::vector<E> args(e->children.begin() + 1, e->children.end());
     if (target->kind == Expr::Name && !context.symbol(target->text) && context.aliasDecl(target->text)) {
         Type use;
@@ -786,10 +854,15 @@ Type SemanticAnalyzer::call(E e) {
     Type receiver;
     if (target->kind == Expr::Member) {
         auto base = target->children[0];
-        if (base->kind == Expr::Name && !context.symbol(base->text) && moduleAlias(base->text)) {
-            reference(base, moduleAlias(base->text), namedType("module"));
-            if (!moduleMember(base->text, target->text))
+        if (auto import = context.moduleImport(base)) {
+            reference(base, import, namedType("module"));
+            auto member = context.moduleExport(import, target->text);
+            if (!member)
                 throw Diagnostic(target->loc, "module does not export '" + target->text + "'");
+            if (target->flag || target->scopeAccess)
+                throw Diagnostic(target->loc, "module members use '.'");
+            if (record(member) || member->kind == Decl::TypeAlias)
+                return constructor(expression(target, nullptr, true), args, e->loc);
         } else {
             receiver = expression(base, nullptr, true);
             if (target->flag && context.typeQualifier(base))
@@ -813,8 +886,12 @@ Type SemanticAnalyzer::call(E e) {
         if (arg->kind != Expr::InitializerList)
             expression(arg);
     bool extension = false;
-    auto selected = context.resolveCall(e, &extension);
+    auto selected = context.resolveCall(e, &extension, expected);
     if (selected) {
+        if (selected->type.name == "var") {
+            inferReturnType(selected->origin, target->loc);
+            selected = context.resolveCall(e, &extension, expected);
+        }
         checkMemberReceiver(selected, target->kind == Expr::Member ? target->children[0] : E{}, target->loc);
         access(selected, target->loc);
         if (selected->has("__extern") &&
@@ -1014,21 +1091,30 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
         t = context.infer(e);
         break;
     case Expr::Call:
-        t = call(e);
+        t = call(e, expected);
         break;
     case Expr::New:
         t = constructor(e->type, e->children, e->loc);
         break;
     case Expr::Member: {
         auto base = e->children[0];
-        if (base->kind == Expr::Name && !context.symbol(base->text) && moduleAlias(base->text)) {
-            reference(base, moduleAlias(base->text), namedType("module"));
-            target = moduleMember(base->text, e->text);
+        if (auto import = context.moduleImport(base)) {
+            reference(base, import, namedType("module"));
+            if (e->flag || e->scopeAccess)
+                throw Diagnostic(e->loc, "module members use '.'");
+            target = context.moduleExport(import, e->text);
             if (!target)
                 throw Diagnostic(e->loc, "module does not export '" + e->text + "'");
             if (record(target)) {
                 t = namedType(context.typeKey(target));
                 t.args = e->typeArgs;
+                t.recordFile = target->loc.file;
+                t.loc = e->nameLoc;
+            } else if (target->kind == Decl::TypeAlias) {
+                t = namedType(target->name);
+                t.args = e->typeArgs;
+                t.loc = e->nameLoc;
+                t = context.expandAlias(t, {}, import->name);
             } else
                 t = target->type;
         } else {
@@ -1076,9 +1162,33 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
         for (std::size_t i = 1; i < e->children.size(); ++i)
             if (e->children[i]) {
                 auto index = expression(e->children[i]);
-                if (receiver.name != "map" && !numericType(index) && !dependent(index))
+                if (receiver.name != "map" && !dependent(index) &&
+                    (!numericType(index) || index.name == "float" || index.name == "f32" ||
+                     index.name == "double" || index.name == "f64"))
                     throw Diagnostic(e->children[i]->loc, "index must be an integer");
             }
+        if (e->kind == Expr::Index && !receiver.arrays.empty() && !receiver.pointer) {
+            const auto &extent = receiver.arrays.back();
+            if (!extent.empty() && extent != ".." && !inferredExtent(extent))
+                if (auto index = integerLiteral(e->children[1]);
+                    index && (index->negative || index->magnitude >= std::stoull(extent)))
+                    throw Diagnostic(e->children[1]->loc, "fixed array index is outside its extent",
+                                     "S_ARRAY_BOUNDS");
+        }
+        if (e->kind == Expr::Slice && !receiver.arrays.empty() && !receiver.pointer) {
+            const auto &extent = receiver.arrays.back();
+            if (!extent.empty() && extent != ".." && !inferredExtent(extent)) {
+                const auto length = std::stoull(extent);
+                const auto first = e->children[1] ? integerLiteral(e->children[1]) :
+                                                   std::optional<IntegerLiteral>(IntegerLiteral{0, false});
+                const auto end = e->children[2] ? integerLiteral(e->children[2]) :
+                                                 std::optional<IntegerLiteral>(IntegerLiteral{length, false});
+                if ((first && (first->negative || first->magnitude > length)) ||
+                    (end && (end->negative || (e->flag ? end->magnitude >= length : end->magnitude > length))) ||
+                    (first && end && first->magnitude > end->magnitude))
+                    throw Diagnostic(e->loc, "fixed array slice is outside its extent", "S_ARRAY_BOUNDS");
+            }
+        }
         if (receiver.nullable && receiver.arrays.empty())
             throw Diagnostic(e->loc, "nullable value requires a null check");
         if (receiver.name == "map" && e->kind == Expr::Index)
@@ -1092,12 +1202,34 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
         break;
     }
     case Expr::InitializerList: {
-        if (!expected || expected->arrays.empty())
-            throw Diagnostic(e->loc, "initializer list requires an explicit array type");
+        if (!expected) {
+            Type element;
+            for (auto child : e->children) {
+                auto actual = expression(child);
+                if (actual.reference && context.classType(actual))
+                    throw Diagnostic(child->loc, "an inferred array needs owned class elements");
+                actual.reference = actual.ownerReference = false;
+                if (!actual.pointer)
+                    actual.constant = false;
+                element = element.empty() ? actual : joinTypes(element, actual);
+                if (element.empty())
+                    throw Diagnostic(child->loc, "initializer elements have no common type; specify an array type");
+            }
+            if (element.empty() || element.name == "null" || element.name == "var" ||
+                element.name == "unknown" || element.name == "void" || element.name == "function" ||
+                element.name == "range")
+                throw Diagnostic(e->loc, "initializer list requires an explicit array type");
+            t = element;
+            t.arrays.push_back("");
+            break;
+        }
+        if (expected->arrays.empty())
+            throw Diagnostic(e->loc, "initializer list requires an array type");
         auto element = *expected;
         element.arrays.pop_back();
         element.reference = false;
-        if (!expected->arrays.back().empty() && expected->arrays.back() != "..") {
+        if (!expected->arrays.back().empty() && expected->arrays.back() != ".." &&
+            !inferredExtent(expected->arrays.back())) {
             auto limit = std::stoull(expected->arrays.back());
             if (e->children.size() > limit)
                 throw Diagnostic(e->loc, "too many initializer elements");
@@ -1142,6 +1274,14 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
             t = value.args[0];
         } else if (auto selected = resolveOperator(e, e->text, value, {}))
             t = selected->type;
+        else if (e->text == "++" || e->text == "--") {
+            auto target = e->children.front();
+            if (value.constant || (target->kind != Expr::Name && target->kind != Expr::Member &&
+                target->kind != Expr::Index && !(target->kind == Expr::Unary && target->text == "*")))
+                throw Diagnostic(e->loc, "increment and decrement require writable storage", "S_MUTATION");
+            if ((value.name == "bool" || !numericType(value)) && !dependent(value))
+                throw Diagnostic(e->loc, "increment and decrement require a numeric value", "S_MUTATION");
+        }
         else if (e->text == "!")
             t = namedType("bool");
         else if (e->text != "comptime" && !numericType(value) && !dependent(value))
@@ -1184,7 +1324,7 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
                 break;
             }
             auto destination = left;
-            destination.reference = false;
+            destination.reference = context.nullableClassBorrow(destination);
             requireAssignment(right, destination, b, "assignment");
             if (a->kind == Expr::Name)
                 context.nonnull.erase(a->text);
@@ -1258,10 +1398,12 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
         for (const auto &name : afterYes)
             if (afterNo.contains(name))
                 context.nonnull.insert(name);
-        if (numericType(yes) && numericType(no) && yes.name != no.name)
-            t = commonNumericType(yes, no);
-        else
+        t = joinTypes(yes, no);
+        if (t.empty() && (dependent(yes) || dependent(no)))
             t = context.infer(e);
+        if (t.empty())
+            throw Diagnostic(e->loc, "incompatible types in conditional expression: '" + typeName(yes) +
+                                         "' and '" + typeName(no) + "'");
         break;
     }
     case Expr::Cast: {
@@ -1278,6 +1420,11 @@ Type SemanticAnalyzer::expression(E e, const Type *expected, bool allowTypeRecei
         }
         if (numericType(source) && numericType(t))
             break;
+        if (context.nullableClassBorrow(t) || context.classBaseDistance(source, t) > 0) {
+            requireAssignment(source, t, e->children[0], "class upcast");
+            e->owningUpcast = !t.reference;
+            break;
+        }
         if (source.pointer || t.pointer || assignable(source, t))
             break;
         if (t.name == "string" && numericType(source))
@@ -1488,6 +1635,11 @@ void SemanticAnalyzer::statement(S s, bool newScope) {
             expression(e);
         break;
     case Statement::Return: {
+        if (!lambdaBody && context.currentFunction &&
+            pendingReturnTypes.contains(context.currentFunction.get())) {
+            observeReturn(context.currentFunction, s->expressions.empty() ? E{} : s->expressions[0], s->loc);
+            break;
+        }
         auto expected = context.currentFunction ? context.currentFunction->type : namedType("void");
         if (context.currentFunction && context.currentFunction->has("async") && expected.args.size() == 1)
             expected = expected.args[0];
@@ -1567,6 +1719,11 @@ void SemanticAnalyzer::statement(S s, bool newScope) {
         context.scopes.pop_back();
         break;
     case Statement::ForEach: {
+        if (s->typeIteration) {
+            expandTypeLoop(s);
+            statement(s);
+            break;
+        }
         auto collection = expression(s->expressions[0]);
         Type cursorElement;
         if (collection.arrays.empty() && !context.memberFunctions(collection, "iterate").empty()) {
@@ -1704,7 +1861,102 @@ void SemanticAnalyzer::statement(S s, bool newScope) {
     }
     }
 }
+void SemanticAnalyzer::inferReturnType(D d, Location callSite) {
+    if (pendingReturnTypes.contains(d.get()))
+        throw Diagnostic(callSite, "recursive return type inference for '" + d->name +
+                                      "'; specify an explicit return type");
+    if (!d->body)
+        throw Diagnostic(d->loc, "a function with an inferred return type requires a body");
+
+    auto owner = d->owner.empty() ? D{} : context.typeDecl(d->owner);
+    // An inferred function can be called from another function, a lambda, or
+    // an unsafe scope. Its body must be checked in its own lexical context.
+    ScopedState globals(context.scopes, {context.scopes.front()});
+    ScopedState currentClass(context.currentClass, owner ? context.typeKey(owner) : std::string{});
+    ScopedState function(context.currentFunction);
+    ScopedState enclosing(parent, owner);
+    ScopedState refinedValues(context.nonnull);
+    ScopedState handlers(caught);
+    ScopedState genericScopes(generics);
+    ScopedState unsafeDepth(context.unsafeDepth);
+    ScopedState unsafeMarkers(unsafeUses);
+    ScopedState initializer(context.staticFieldInitializer);
+    ScopedState loops(loopDepth);
+    ScopedState lambda(lambdaBody);
+    ScopedState tryBlock(protectedTry);
+    ScopedState statementContext(enclosingStatement);
+    if (owner) {
+        context.scopes.emplace_back();
+        for (auto field : owner->members)
+            if (field->kind == Decl::Variable) {
+                context.bind(field->name, {field->type, false, false, false, false}, field->loc);
+                context.symbol(field->name)->declaration = field;
+            }
+        withGenerics(owner, [&] { declaration(d, true); });
+    } else
+        declaration(d);
+}
+
+Type SemanticAnalyzer::joinTypes(Type left, Type right) {
+    if (left.name == "null" || right.name == "null") {
+        auto other = left.name == "null" ? right : left;
+        if (other.name == "null")
+            return other;
+        if (!other.arrays.empty() || other.name == "void" || other.name == "unknown" || other.name == "var" ||
+            other.name == "range" || other.name == "function")
+            return {};
+        other.nullable = !other.pointer;
+        if (!context.nullableClassBorrow(other))
+            other.reference = other.ownerReference = false;
+        return other;
+    }
+    auto a = left, b = right;
+    a.reference = b.reference = a.ownerReference = b.ownerReference = false;
+    a.constant = b.constant = a.nullable = b.nullable = false;
+    if (!left.empty() && !right.empty() && context.cppType(a) == context.cppType(b) &&
+        (left.arrays.empty() || left.nullable == right.nullable)) {
+        left.nullable |= right.nullable;
+        left.reference &= right.reference;
+        left.ownerReference &= right.ownerReference;
+        left.constant = (left.reference || left.pointer) && (left.constant || right.constant);
+        return left;
+    }
+    if (numericType(left) && numericType(right))
+        return commonNumericType(left, right);
+    return {};
+}
+
+void SemanticAnalyzer::observeReturn(D d, E value, Location loc) {
+    auto actual = value ? expression(value) : namedType("void");
+    auto concrete = [](const auto &self, const Type &t) -> bool {
+        if (t.empty() || t.name == "unknown" || t.name == "var" ||
+            t.name == "function" || t.name == "range")
+            return false;
+        return std::all_of(t.args.begin(), t.args.end(), [&](const Type &arg) { return self(self, arg); });
+    };
+    if (!concrete(concrete, actual))
+        throw Diagnostic(loc, "cannot infer the type of this return value; specify an explicit return type");
+    if (!actual.reference && !actual.pointer)
+        actual.constant = false;
+    auto &inferred = pendingReturnTypes.at(d.get());
+    if (inferred.empty())
+        inferred = actual;
+    else {
+        auto joined = joinTypes(inferred, actual);
+        if (joined.empty() || (joined.reference != inferred.reference && inferred.name != "null") ||
+            (joined.reference != actual.reference && actual.name != "null"))
+            throw Diagnostic(loc, "incompatible inferred return types '" + typeName(inferred) + "' and '" +
+                                      typeName(actual) + "'; specify an explicit return type");
+        inferred = joined;
+    }
+}
+
 void SemanticAnalyzer::declaration(D d, bool member) {
+    if (analyzedReturnTypes.contains(d.get()))
+        return;
+    if (denyUnsafe && d->has("unsafe"))
+        throw Diagnostic(d->loc, "unsafe declarations are disabled by --deny-unsafe", "S_UNSAFE_FORBIDDEN");
+    validateAnnotations(d);
     if (d->has("static")) {
         if (d->exported && d->kind != Decl::Class)
             throw Diagnostic(d->loc, "static functions and variables cannot be exported");
@@ -1815,10 +2067,15 @@ void SemanticAnalyzer::declaration(D d, bool member) {
                     value.constant = true;
             } else
                 requireAssignment(actual, value, d->initializer, "initializer");
+            const auto owner = member ? context.typeDecl(context.currentClass) : D{};
+            const bool self = owner && owner->kind == Decl::Class && directSelfReference(d);
+            if (member && !self && !context.unsafeDepth && containsBorrow(value) && actual.name != "null")
+                throw Diagnostic(d->initializer->loc, "cannot initialize a borrowed field in safe code",
+                                 "S_LIFETIME");
         } else if (!d->constructorArgs.empty())
             constructor(value, d->constructorArgs, d->loc);
         else if (record(context.typeDecl(value.name)) && !value.reference && !value.pointer &&
-                 !value.nullable && value.arrays.empty())
+                 !value.nullable && value.arrays.empty() && !(member && context.fieldNeedsInitialization(d)))
             constructor(value, {}, d->loc);
         context.staticFieldInitializer = savedInitializer;
         if (d->has("static") && (containsBorrow(value) || value.name == "function"))
@@ -1874,6 +2131,11 @@ void SemanticAnalyzer::declaration(D d, bool member) {
     }
     if (!callable(d) && d->kind != Decl::Destructor)
         return;
+    const bool inferResult = d->type.name == "var";
+    if (inferResult && (d->kind != Decl::Function || !d->body || d->has("__extern") ||
+                        d->type.reference || d->type.pointer || d->type.constant ||
+                        d->type.nullable || !d->type.arrays.empty() || !d->type.args.empty()))
+        throw Diagnostic(d->loc, "an inferred return type requires bare 'var' on a Less function definition");
     registerSymbol(d, d->type);
     auto saved = context.currentFunction;
     auto savedParent = parent;
@@ -1885,6 +2147,16 @@ void SemanticAnalyzer::declaration(D d, bool member) {
     caught.clear();
     context.scopes.emplace_back();
     withGenerics(d, [&] {
+        struct PendingReturn {
+            std::map<const Decl *, Type> &types;
+            const Decl *function;
+            ~PendingReturn() {
+                if (function)
+                    types.erase(function);
+            }
+        } pending{pendingReturnTypes, inferResult ? d.get() : nullptr};
+        if (inferResult)
+            pendingReturnTypes.emplace(d.get(), Type{});
         type(d->type, d->loc);
         for (const auto &storage : d->invalidates)
             if (!record(typeDeclaration(storage.name)))
@@ -1918,7 +2190,67 @@ void SemanticAnalyzer::declaration(D d, bool member) {
             bind(parameter, actual, true);
         }
         if (d->body) {
-            statement(d->body, false);
+            auto body = d->body;
+            if (d->kind == Decl::Constructor) {
+                const auto owner = context.typeDecl(context.currentClass);
+                std::size_t prefix = 0;
+                if (!body->children.empty()) {
+                    auto first = body->children.front();
+                    if (first->kind == Statement::Expression && first->expressions.front()->kind == Expr::Call &&
+                        first->expressions.front()->children.front()->text == "super")
+                        prefix = 1;
+                }
+                for (auto field : owner->members) {
+                    if (!context.fieldNeedsInitialization(field))
+                        continue;
+                    const auto invalid = [&] {
+                        return Diagnostic(d->nameLoc, "initialize field '" + field->name +
+                                          "' at the start of this constructor, in field declaration order",
+                                          "S_FIELD_INITIALIZATION",
+                                          {{field->nameLoc, "Field has no default initializer"}});
+                    };
+                    if (prefix >= body->children.size())
+                        throw invalid();
+                    auto item = body->children[prefix];
+                    if (item->kind != Statement::Expression)
+                        throw invalid();
+                    auto assignment = item->expressions.front();
+                    if (assignment->kind != Expr::Binary || assignment->text != "=")
+                        throw invalid();
+                    auto left = assignment->children[0];
+                    const bool direct = left->kind == Expr::Name ||
+                        (left->kind == Expr::Member && left->children[0]->kind == Expr::Name &&
+                         left->children[0]->text == "this");
+                    if (!direct || left->text != field->name)
+                        throw invalid();
+                    expression(left);
+                    if (left->resolved != field)
+                        throw invalid();
+                    auto value = assignment->children[1];
+                    requireAssignment(expression(value, &field->type), field->type, value, "field initializer");
+                    if (usesConstructorReceiver(value))
+                        throw Diagnostic(value->loc, "field initialization cannot use the partially constructed object",
+                                         "S_FIELD_INITIALIZATION");
+                    d->fieldInitializers.emplace_back(field, value);
+                    ++prefix;
+                }
+                if (!d->fieldInitializers.empty()) {
+                    body = std::make_shared<Statement>(*body);
+                    const auto first = prefix - d->fieldInitializers.size();
+                    body->children.erase(body->children.begin() + first, body->children.begin() + prefix);
+                }
+            }
+            statement(body, false);
+            if (inferResult) {
+                auto &inferred = pendingReturnTypes.at(d.get());
+                if (inferred.name == "null")
+                    throw Diagnostic(d->loc, "cannot infer a return type from null alone; specify an explicit return type");
+                d->type = inferred.empty() ? namedType("void") : inferred;
+                analyzedReturnTypes.insert(d.get());
+                for (auto &symbol : result.symbols)
+                    if (symbol.declaration == d)
+                        symbol.type = d->type;
+            }
             auto returned = d->has("async") ? d->type.args[0] : d->type;
             if (!returned.empty() && returned.name != "void" && returned.name != "this" &&
                 !d->has("__returns_this") && d->kind != Decl::Constructor && d->kind != Decl::Destructor) {

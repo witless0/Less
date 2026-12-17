@@ -1,0 +1,5 @@
+[project]
+entry = "main.les"
+
+[build]
+output = "build/dispatch-board.exe"

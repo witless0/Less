@@ -18,10 +18,10 @@ class Counter {
 int main() {
     Counter counter;
     counter.add(2).add(3).addPositive(-10);
-    console.writeLine(counter.value);
+    std.console.writeLine(counter.value);
 
     var same = counter.add(1);
     same.add(4);
-    console.writeLine(counter.value);
+    std.console.writeLine(counter.value);
     return 0;
 }

@@ -53,6 +53,24 @@ struct Null {
     }
 };
 inline constexpr Null null{};
+template <class T> class NullableRef {
+    template <class> friend class NullableRef;
+    T *address = nullptr;
+
+  public:
+    using value_type = T &;
+    constexpr NullableRef() = default;
+    constexpr NullableRef(Null) {}
+    template <class U> requires std::is_convertible_v<U *, T *>
+    constexpr explicit NullableRef(U &value) : address(std::addressof(value)) {}
+    template <class U> requires std::is_convertible_v<U *, T *>
+    constexpr NullableRef(NullableRef<U> value) : address(value.address) {}
+    constexpr explicit operator bool() const { return address != nullptr; }
+    constexpr T &operator*() const { return *address; }
+};
+template <class T> bool is_null(NullableRef<T> x) {
+    return !x;
+}
 template <class T> bool is_null(T *x) {
     return x == nullptr;
 }
@@ -131,6 +149,7 @@ template <class T> struct ArrayAllocator {
 };
 
 template <class T> class Owner {
+    template <class> friend class Owner;
     std::unique_ptr<T> value;
 
   public:
@@ -144,6 +163,10 @@ template <class T> class Owner {
             panic("null owner");
     }
     Owner(Owner &&) noexcept = default;
+    template <class U>
+        requires (!std::is_same_v<U, T> && std::is_convertible_v<U *, T *> &&
+                  std::has_virtual_destructor_v<T>)
+    Owner(Owner<U> &&source) : Owner(std::unique_ptr<T>(std::move(source.value))) {}
     Owner &operator=(Owner &&) noexcept = default;
     Owner(const Owner &) = delete;
     Owner &operator=(const Owner &) = delete;
@@ -200,14 +223,25 @@ template <class T> T &deref(Owner<T> &&x) {
 template <class T> const T &deref(const Owner<T> &x) {
     return x.get();
 }
+template <class Ref, class T> Ref borrow_optional(T &&source) {
+    return source ? Ref(deref(*std::forward<T>(source))) : Ref{};
+}
 template <class T> T clone(const T &x) {
     return T(x);
 }
-template <class T> Owner<T> clone(const Owner<T> &x) {
-    return Owner<T>::make(x.get());
-}
+template <class T> struct CopySource {
+    const T &value;
+    operator const T &() const { return value; }
+    template <class Base> const Base &get() const { return value; }
+};
 template <class T> Owner<T> clone_owner(const T &x) {
-    return Owner<T>::make(x);
+    if constexpr (requires { requires std::is_same_v<typename T::__lr_deep_copy, T>; })
+        return Owner<T>::make(CopySource<T>{x});
+    else
+        return Owner<T>::make(x);
+}
+template <class T> Owner<T> clone(const Owner<T> &x) {
+    return clone_owner(x.get());
 }
 
 // Callable adaptation is part of lowering generic calls, not a std algorithm.

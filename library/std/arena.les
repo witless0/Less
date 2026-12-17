@@ -8,11 +8,11 @@ export class Arena {
     private usize offset = 0;
 
     Arena(usize bytes) {
-        storage = unsafe memory.allocateBytes(bytes);
+        storage = unsafe std.memory.allocateBytes(bytes);
         if storage != null { capacityBytes = bytes; }
     }
     private Arena(const Arena& source) {}
-    ~Arena() { unsafe memory.deallocateBytes(storage); }
+    ~Arena() { unsafe std.memory.deallocateBytes(storage); }
 
     usize capacity() const { return capacityBytes; }
     usize used() const { return offset; }

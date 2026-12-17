@@ -16,12 +16,12 @@ int main() {
     numbers.push(30);
 
     for (index, value) in numbers {
-        console.writeLine((index as string) + ": " + (value as string));
+        std.console.writeLine((index as string) + ": " + (value as string));
     }
 
     Player player(7);
-    console.writeLine(player as string);
-    console.writeLine((player as int) as string);
+    std.console.writeLine(player as string);
+    std.console.writeLine((player as int) as string);
 
     return 0;
 }

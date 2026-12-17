@@ -8,14 +8,13 @@ static Type memoryType(std::string name) {
     t.name = std::move(name);
     return t;
 }
-D Emitter::memoryFunction(E target) const {
+D Emitter::memoryFunction(E target) {
     std::vector<D> candidates;
-    if (target->kind == Expr::Name && !const_cast<Emitter *>(this)->symbol(target->text))
+    if (target->kind == Expr::Name && !symbol(target->text))
         candidates = visibleFunctions(target->text);
-    if (target->kind == Expr::Member && target->children[0]->kind == Expr::Name &&
-        !const_cast<Emitter *>(this)->symbol(target->children[0]->text) &&
-        !typeDecl(target->children[0]->text))
-        candidates = visibleFunctions(target->text, target->children[0]->text);
+    if (target->kind == Expr::Member)
+        if (auto import = moduleImport(target->children[0]))
+            candidates = visibleFunctions(target->text, import->importQualifier);
     for (auto d : candidates)
         if (d->has("__memory_intrinsic"))
             return d;

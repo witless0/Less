@@ -128,7 +128,7 @@
         },
         {
           "name": "keyword.control.less-lang",
-          "match": "\\b(?:import|from|export|as|extern|static|operator|extends|implements|virtual|override|final|abstract|extension|get|set|public|private|protected|new|mut|const|unsafe|inline|sizeof|alignas|packed|offsetof|if|else|while|for|in|break|continue|return|switch|case|default|try|catch|throw|throws|async|await|comptime|defer|test|delegate|escapes|invalidates)\\b"
+          "match": "\\b(?:import|from|export|as|extern|static|operator|extends|implements|virtual|override|final|abstract|extension|get|set|public|private|protected|new|mut|const|unsafe|inline|sizeof|alignas|packed|offsetof|if|else|while|for|in|break|continue|return|switch|case|default|try|catch|throw|throws|async|await|comptime|defer|test|delegate|escapes|invalidates|annotation)\\b"
         }
       ]
     },

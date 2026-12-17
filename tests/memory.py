@@ -55,7 +55,7 @@ CASES=[
 def run(item):
     name,source,expected=item
     with tempfile.TemporaryDirectory(prefix='less memory ') as directory:
-        path=Path(directory)/'main.les'; path.write_text('import std.memory;\n'+source,encoding='utf8')
+        path=Path(directory)/'main.les'; path.write_text('import std.memory as memory;\n'+source,encoding='utf8')
         output=Path(directory)/'main.exe'
         args=[str(COMPILER),str(path),'-I',str(ROOT/'library'),'-o',str(output)]
         if isinstance(expected,str):args.append('--check')

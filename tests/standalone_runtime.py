@@ -80,7 +80,7 @@ async int main() {
 
     (root / "std").mkdir()
     (root / "std" / "memory.les").write_text("export int sizeOf() { return 7; }", encoding="utf-8")
-    source.write_text("import std.memory; int main() { return memory.sizeOf(); }", encoding="utf-8")
+    source.write_text("import std.memory as memory; int main() { return memory.sizeOf(); }", encoding="utf-8")
     run(compiler, source, "--run", "-o", output, expected=7)
     print("PASS std.memory can be replaced by a module without special compiler treatment", flush=True)
     (root / "std" / "memory.les").unlink()

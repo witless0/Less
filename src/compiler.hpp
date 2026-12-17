@@ -13,11 +13,18 @@ struct Location {
     std::string file;
     int line = 1, column = 1;
 };
+struct DiagnosticNote {
+    Location location;
+    std::string message;
+};
 struct Diagnostic : std::runtime_error {
     Location location;
     std::string code;
-    Diagnostic(Location p, const std::string &message, std::string diagnosticCode = {})
-        : std::runtime_error(message), location(std::move(p)), code(std::move(diagnosticCode)) {}
+    std::vector<DiagnosticNote> notes;
+    Diagnostic(Location p, const std::string &message, std::string diagnosticCode = {},
+               std::vector<DiagnosticNote> related = {})
+        : std::runtime_error(message), location(std::move(p)), code(std::move(diagnosticCode)),
+          notes(std::move(related)) {}
 };
 enum class TokenKind { Name, Number, String, Character, Interpolation, Symbol, End };
 struct UnsafeScope {
@@ -38,6 +45,7 @@ struct Token {
 };
 std::vector<Token> lex(const std::string &source, const std::string &path);
 bool reserved(const std::string &name);
+bool inferredExtent(std::string_view dimension);
 struct Type {
     Location loc;
     std::string name;
@@ -63,6 +71,12 @@ using S = std::shared_ptr<Statement>;
 using D = std::shared_ptr<Decl>;
 struct ErrorEffect {
     std::string key, display;
+};
+struct AnnotationUse {
+    Location loc;
+    std::string name, qualifier;
+    std::vector<E> arguments, values;
+    D declaration;
 };
 struct Expr {
     enum Kind {
@@ -92,18 +106,23 @@ struct Expr {
     Type type;
     Type checkedType;
     std::vector<ErrorEffect> errorEffects;
+    std::vector<D> reflectedDeclarations;
+    std::vector<E> reflectedValues;
+    std::string reflection;
     D resolved;
     bool checkedReturnProvenance = false;
     bool typeChecked = false, resolvedExtension = false;
+    bool owningUpcast = false;
     std::vector<Type> typeArgs;
     std::vector<D> params;
     std::vector<std::string> captures;
     S body;
-    bool flag = false;
+    bool flag = false, scopeAccess = false;
 };
 // Borrow summaries belong to the lowered declaration that owns the body.
 D borrowDeclaration(D declaration);
 E borrowArgument(const E &call, int parameter);
+bool directSelfReference(const D &field);
 
 struct Statement {
     enum Kind {
@@ -133,7 +152,7 @@ struct Statement {
     std::vector<Location> nameLocations;
     // try: children[0] is the protected block, remaining children are catch clauses.
     // switch: expressions[0] is subject; children are arms, each has patterns in expressions.
-    bool flag = false;
+    bool flag = false, typeIteration = false;
 };
 struct Decl {
     enum Kind {
@@ -158,17 +177,22 @@ struct Decl {
     Location nativeSymbolLoc;
     D origin;
     std::string name, base, alias, owner, nativeModule, nativeSymbol;
+    std::string importQualifier;
     std::string nativeName() const;
     std::string delegatedMethod;
     Type type;
     std::vector<std::string> modifiers, generics, interfaces, importedNames;
     std::vector<Type> errors, invalidates;
     std::vector<Type> resolvedTypeArgs;
+    std::vector<std::string> extentParameters;
+    std::vector<std::string> annotationTargets;
+    std::vector<AnnotationUse> annotations;
     std::vector<int> borrowedParameters;
     std::size_t extensionGenericCount = 0;
     std::vector<D> params, members;
     E initializer;
     std::vector<E> constructorArgs;
+    std::vector<std::pair<D, E>> fieldInitializers;
     S body;
     bool exported = false, wildcard = false;
     std::string alignment;
@@ -199,6 +223,7 @@ class Parser {
     std::vector<Type> throwsClause();
     std::vector<Type> invalidationClause();
     std::vector<D> parameters();
+    std::vector<AnnotationUse> annotations();
     D declaration(const std::string &enclosing = "", bool cAbi = false);
     D variable(bool semicolon = true);
     bool looksLikeVariable();
@@ -225,6 +250,14 @@ struct Symbol {
     std::string origin;
     int depth = 0;
     D declaration;
+    std::set<std::string> borrowSources;
+    Location borrowLocation;
+    void mergeFlow(const Symbol &other) {
+        moved |= other.moved;
+        borrowSources.insert(other.borrowSources.begin(), other.borrowSources.end());
+        if (borrowLocation.file.empty())
+            borrowLocation = other.borrowLocation;
+    }
     Symbol(Type t = {}, bool m = false, bool p = false, bool b = false, bool l = true, std::string o = "",
            int d = 0)
         : type(std::move(t)), moved(m), parameter(p), borrowed(b), local(l), origin(std::move(o)), depth(d) {}
@@ -232,12 +265,25 @@ struct Symbol {
 class Emitter {
     friend class SemanticAnalyzer;
     std::vector<Module> &modules;
+    std::vector<D> visibleReflectionDeclarations() const;
+    std::string reflectionCall(E);
+    bool usesInstances = false;
+    std::set<const Decl *> owningBaseClasses;
     std::unordered_map<std::string, D> types;
     std::unordered_map<std::string, std::vector<D>> ambiguousRecords;
     std::vector<std::pair<std::string, D>> aliases;
     std::set<std::string> functions;
     std::unordered_map<std::string, D> extensions;
-    std::vector<std::unordered_map<std::string, Symbol>> scopes;
+    using ScopeState = std::vector<std::unordered_map<std::string, Symbol>>;
+    ScopeState scopes;
+    std::vector<ScopeState> exceptionalScopes;
+    struct BorrowUses {
+        std::unordered_map<const Decl *, std::size_t> remaining;
+        std::set<const Decl *> locals;
+        std::set<const Decl *> pinned;
+        std::set<std::string> capturedNames;
+    };
+    std::vector<BorrowUses> borrowUses;
     std::string currentClass, currentModule;
     D currentFunction;
     int unique = 0, unsafeDepth = 0, loopDepth = 0;
@@ -256,26 +302,34 @@ class Emitter {
     void prepareTypes();
     std::string typeKey(D) const;
     D aliasDecl(const std::string &, const std::string &module = "") const;
-    Type expandAlias(Type, const std::set<std::string> &parameters = {}) const;
-    D memoryFunction(E) const;
+    Type expandAlias(Type, const std::set<std::string> &parameters = {}, const std::string &module = "") const;
+    D memoryFunction(E);
+    D moduleImport(const std::string &) const;
+    D moduleImport(E);
+    D moduleExport(D, const std::string &) const;
     std::string memoryCall(E);
     Symbol *symbol(const std::string &);
     D typeDecl(const std::string &) const;
     D recordInModule(const std::string &name, const std::string &module) const;
     D typeRecord(const Type &) const;
+    bool fieldNeedsInitialization(D) const;
+    D baseClass(D) const;
+    int classBaseDistance(const Type &actual, const Type &target) const;
     D typeQualifier(E);
     bool classType(const Type &) const;
+    bool nullableClassBorrow(const Type &) const;
     Type parameterType(D parameter) const;
     std::vector<D> visibleFunctions(const std::string &, const std::string &alias = "") const;
     std::vector<D> memberFunctions(const Type &, const std::string &) const;
-    D resolveCall(E, bool *extension = nullptr);
+    D resolveCall(E, bool *extension = nullptr, const Type *expected = nullptr);
     D selectOverload(const std::vector<D> &, const std::vector<E> &, const std::vector<Type> &, const Type &,
-                     Location);
+                     Location, const Type *expected = nullptr);
     void validateOverloads(const std::vector<D> &);
     void prepareComposition();
     D findMember(const Type &receiver, const std::string &name) const;
     Type thisReturnType(D method, const Type &receiver = {}) const;
     bool temporaryThisBorrow(E);
+    bool temporaryNullableBorrow(E);
     Type infer(E);
     std::string cppType(Type, bool object = false);
     std::string errorTypeKey(Type);
@@ -297,6 +351,11 @@ class Emitter {
     void bind(const std::string &, Symbol, Location);
     void checkEscapes(E, Location);
     void checkStorageMutation(E, Location);
+    bool borrowMayBeUsed(const Symbol &) const;
+    using LocalBorrowOrigins = std::unordered_map<const Decl *, std::set<std::string>>;
+    std::set<std::string> storageRoots(E, const LocalBorrowOrigins *locals = nullptr);
+    void mergePossibleBorrowAssignments(S);
+    void checkBorrowedOwner(const std::string &, Location, const std::string &operation);
     std::string consume(E, const Type &target);
     std::string initializerList(E, Type target);
     std::string constructorArgument(E);

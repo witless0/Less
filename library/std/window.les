@@ -6,29 +6,29 @@ import std.internal.core;
 export struct Window {
     private NativeWindow? handle;
     Window(int width, int height, string title, bool visible = true) { handle=NativeWindow(width,height,title,visible); }
-    bool isOpen() const { return core.___readSlot(handle).___isOpen(); }
-    void close() { core.___slot(handle).___close(); }
-    void poll() { core.___slot(handle).___poll(); }
-    int width() const { return core.___readSlot(handle).___width(); }
-    int height() const { return core.___readSlot(handle).___height(); }
-    int mouseX() const { return core.___readSlot(handle).___mouseX(); }
-    int mouseY() const { return core.___readSlot(handle).___mouseY(); }
-    bool hasFocus() const { return core.___readSlot(handle).___hasFocus(); }
-    bool isMouseCaptured() const { return core.___readSlot(handle).___isMouseCaptured(); }
-    bool captureMouse(bool enabled) { return core.___slot(handle).___captureMouse(enabled); }
-    int mouseDeltaX() const { return core.___readSlot(handle).___mouseDeltaX(); }
-    int mouseDeltaY() const { return core.___readSlot(handle).___mouseDeltaY(); }
-    void blit(const &u32[] pixels, int sourceWidth, int sourceHeight, int x, int y, int width, int height) { core.___slot(handle).___blit(pixels,sourceWidth,sourceHeight,x,y,width,height); }
-    bool keyDown(int key) const { return core.___readSlot(handle).___keyDown(key); }
-    bool keyPressed(int key) const { return core.___readSlot(handle).___keyPressed(key); }
-    bool keyReleased(int key) const { return core.___readSlot(handle).___keyReleased(key); }
-    void clear(int red, int green, int blue) { core.___slot(handle).___clear(red,green,blue); }
-    void rect(int x, int y, int width, int height, int red, int green, int blue) { core.___slot(handle).___rect(x,y,width,height,red,green,blue); }
-    void circle(int x, int y, int radius, int red, int green, int blue) { core.___slot(handle).___circle(x,y,radius,red,green,blue); }
-    void line(int x1, int y1, int x2, int y2, int red, int green, int blue) { core.___slot(handle).___line(x1,y1,x2,y2,red,green,blue); }
-    void text(int x, int y, string value, int red, int green, int blue) { core.___slot(handle).___text(x,y,value,red,green,blue); }
-    u32 pixel(int x, int y) const { return core.___readSlot(handle).___pixel(x,y); }
-    void present() { core.___slot(handle).___present(); }
+    bool isOpen() const { return std.internal.core.___readSlot(handle).___isOpen(); }
+    void close() { std.internal.core.___slot(handle).___close(); }
+    void poll() { std.internal.core.___slot(handle).___poll(); }
+    int width() const { return std.internal.core.___readSlot(handle).___width(); }
+    int height() const { return std.internal.core.___readSlot(handle).___height(); }
+    int mouseX() const { return std.internal.core.___readSlot(handle).___mouseX(); }
+    int mouseY() const { return std.internal.core.___readSlot(handle).___mouseY(); }
+    bool hasFocus() const { return std.internal.core.___readSlot(handle).___hasFocus(); }
+    bool isMouseCaptured() const { return std.internal.core.___readSlot(handle).___isMouseCaptured(); }
+    bool captureMouse(bool enabled) { return std.internal.core.___slot(handle).___captureMouse(enabled); }
+    int mouseDeltaX() const { return std.internal.core.___readSlot(handle).___mouseDeltaX(); }
+    int mouseDeltaY() const { return std.internal.core.___readSlot(handle).___mouseDeltaY(); }
+    void blit(const &u32[] pixels, int sourceWidth, int sourceHeight, int x, int y, int width, int height) { std.internal.core.___slot(handle).___blit(pixels,sourceWidth,sourceHeight,x,y,width,height); }
+    bool keyDown(int key) const { return std.internal.core.___readSlot(handle).___keyDown(key); }
+    bool keyPressed(int key) const { return std.internal.core.___readSlot(handle).___keyPressed(key); }
+    bool keyReleased(int key) const { return std.internal.core.___readSlot(handle).___keyReleased(key); }
+    void clear(int red, int green, int blue) { std.internal.core.___slot(handle).___clear(red,green,blue); }
+    void rect(int x, int y, int width, int height, int red, int green, int blue) { std.internal.core.___slot(handle).___rect(x,y,width,height,red,green,blue); }
+    void circle(int x, int y, int radius, int red, int green, int blue) { std.internal.core.___slot(handle).___circle(x,y,radius,red,green,blue); }
+    void line(int x1, int y1, int x2, int y2, int red, int green, int blue) { std.internal.core.___slot(handle).___line(x1,y1,x2,y2,red,green,blue); }
+    void text(int x, int y, string value, int red, int green, int blue) { std.internal.core.___slot(handle).___text(x,y,value,red,green,blue); }
+    u32 pixel(int x, int y) const { return std.internal.core.___readSlot(handle).___pixel(x,y); }
+    void present() { std.internal.core.___slot(handle).___present(); }
 };
 export const int KEY_ESCAPE = 27;
 export const int KEY_SPACE = 32;

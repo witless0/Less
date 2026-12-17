@@ -11,7 +11,7 @@ export struct MemoryStream {
         string result=streamBytes(data,position,position+count);position+=count;return result;
     }
     usize write(string text){
-        if text.length()>(0xFFFFFFFFFFFFFFFF as usize)-position{core.___panic("stream size overflow");}
+        if text.length()>(0xFFFFFFFFFFFFFFFF as usize)-position{std.internal.core.___panic("stream size overflow");}
         usize end=position+text.length();
         string result=streamBytes(data,0,position)+text;
         if end<data.length(){result+=streamBytes(data,end,data.length());}

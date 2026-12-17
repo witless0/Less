@@ -3,14 +3,14 @@ export struct Color {
     float r=0; float g=0; float b=0; float a=1;
     Color() {}
     Color(float red,float green,float blue,float alpha=1) {
-        r=math.clamp(red,0,1) as float; g=math.clamp(green,0,1) as float;
-        b=math.clamp(blue,0,1) as float; a=math.clamp(alpha,0,1) as float;
+        r=std.math.clamp(red,0,1) as float; g=std.math.clamp(green,0,1) as float;
+        b=std.math.clamp(blue,0,1) as float; a=std.math.clamp(alpha,0,1) as float;
     }
     static Color fromRGB(int red,int green,int blue,int alpha=255) {return Color(red/255.0f,green/255.0f,blue/255.0f,alpha/255.0f);}
     static Color fromHex(u32 rgb) {return Color.fromRGB(((rgb>>16)&255) as int,((rgb>>8)&255) as int,(rgb&255) as int);}
     static Color fromHSV(float hue,float saturation,float value,float alpha=1) {
-        double h=(hue-math.floor(hue))*6; double s=math.clamp(saturation,0,1); double v=math.clamp(value,0,1);
-        double c=v*s; double x=c*(1-math.abs(math.fmod(h,2)-1)); double m=v-c;
+        double h=(hue-std.math.floor(hue))*6; double s=std.math.clamp(saturation,0,1); double v=std.math.clamp(value,0,1);
+        double c=v*s; double x=c*(1-std.math.abs(std.math.fmod(h,2)-1)); double m=v-c;
         if h<1 {return Color((c+m) as float,(x+m) as float,m as float,alpha);}
         if h<2 {return Color((x+m) as float,(c+m) as float,m as float,alpha);}
         if h<3 {return Color(m as float,(c+m) as float,(x+m) as float,alpha);}
@@ -21,17 +21,17 @@ export struct Color {
     Color lerp(Color other,float alpha) const {return Color(r+(other.r-r)*alpha,g+(other.g-g)*alpha,b+(other.b-b)*alpha,a+(other.a-a)*alpha);}
     Color withAlpha(float alpha) const {return Color(r,g,b,alpha);}
     u32 toRGB24() const {
-        u32 red=math.round(math.clamp(r,0,1)*255) as u32;
-        u32 green=math.round(math.clamp(g,0,1)*255) as u32;
-        u32 blue=math.round(math.clamp(b,0,1)*255) as u32;
+        u32 red=std.math.round(std.math.clamp(r,0,1)*255) as u32;
+        u32 green=std.math.round(std.math.clamp(g,0,1)*255) as u32;
+        u32 blue=std.math.round(std.math.clamp(b,0,1)*255) as u32;
         return (red<<16)|(green<<8)|blue;
     }
-    u32 toRGBA32() const {return (toRGB24()<<8)|(math.round(math.clamp(a,0,1)*255) as u32);}
+    u32 toRGBA32() const {return (toRGB24()<<8)|(std.math.round(std.math.clamp(a,0,1)*255) as u32);}
     (float,float,float) toHSV() const {
-        double maximum=math.max(r,math.max(g,b)); double minimum=math.min(r,math.min(g,b)); double delta=maximum-minimum;
+        double maximum=std.math.max(r,std.math.max(g,b)); double minimum=std.math.min(r,std.math.min(g,b)); double delta=maximum-minimum;
         double hue=0;
         if delta>0 {
-            if maximum==r {hue=math.fmod((g-b)/delta,6);}
+            if maximum==r {hue=std.math.fmod((g-b)/delta,6);}
             else if maximum==g {hue=(b-r)/delta+2;}
             else {hue=(r-g)/delta+4;}
             hue/=6; if hue<0 {hue+=1;}

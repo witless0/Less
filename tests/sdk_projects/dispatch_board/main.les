@@ -1,0 +1,15 @@
+import routes;
+import std.console;
+import std.testing;
+
+int main() {
+    catch(RouteUnavailable error) { return 2; };
+    var route = assignRoute(17);
+    return std.console.writeLine(payloadOf(route) + "=" + (route.number as string)) ? 0 : 1;
+}
+
+test "errors cross the module boundary" {
+    int number = 0;
+    try { assignRoute(-7); } catch(RouteUnavailable error) { number = error.number; }
+    std.testing.expectEqual(number, -7);
+}

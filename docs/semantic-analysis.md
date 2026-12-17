@@ -12,6 +12,10 @@ Control-flow analysis tracks the origins of returned slices. Reassignment change
 
 The analysis covers ordinary branches, loops, and local variables. Assignments through fields and arbitrary aliases, exceptional edges, and `defer` effects remain partially modeled.
 
+`S_BORROW_CONFLICT` marks an operation that could invalidate a tracked borrow. Its `relatedInformation` list can locate the owner and the expression that created the borrow. VS Code exposes those locations in the diagnostic. When a returned view can originate from multiple arguments, the compiler checks each possible source. A local borrow can expire after its last use at a statement boundary. Compound statements, deferred uses, and operations that may retain a borrow can extend that period.
+
+`S_AMBIGUOUS_OVERLOAD` links the best matching candidate declarations. `S_NO_MATCHING_OVERLOAD` links the available declarations and identifies unresolved generic parameters when applicable.
+
 JSON mode also runs borrowing checks during in-memory AST lowering without launching GCC. These diagnostics use `S_LOWERING`. `W_UNREACHABLE` flags a statement after unconditional control flow. LSP severity `1` means error and `2` means warning. Warnings alone do not cause a failing exit code. This pass reports warnings in the root file and errors in both the root and imports.
 
 Before generating C++, the compiler resolves names, checks types, and binds uses to declarations. The pass handles scopes, imports, member access, and overload selection. It checks initializers, assignments, arguments, return values, arrays, nullable types, and const references. The emitter uses the same overload rules.

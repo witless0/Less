@@ -12,17 +12,66 @@ function tokenAt(file, offset) {
   const previous = file.tokens.findIndex(t => t.end === offset && t.kind === 'id');
   return previous >= 0 ? previous : index;
 }
+const memberAccess = new Set(['.', '?.', '::']);
+const expressionName = token => token?.kind === 'id' &&
+  (!keywords.has(token.text) || ['this', 'super', 'null', 'true', 'false'].includes(token.text));
 function expressionStart(file, end) {
-  let start = end, angle = 0;
-  for (let i = end - 1; i >= 0; i--) {
-    const token = file.tokens[i];
-    if ([')', ']'].includes(token.text) && file.pairs.has(i)) { i = file.pairs.get(i); start = i; continue; }
-    if (token.text === '>') { angle++; start = i; continue; }
-    if (token.text === '<' && angle) { angle--; start = i; continue; }
-    if (!angle && [';', '{', '}', '=', ',', 'return', 'in', '+', '-', '*', '/', '!', '?', ':', '&&', '||', '<'].includes(token.text)) break;
-    start = i;
+  const { tokens, pairs } = file;
+  const hasBase = token => expressionName(token) || [')', ']', '>'].includes(token?.text);
+  let start = end;
+  while (start > 0) {
+    const tail = start - 1, token = tokens[tail];
+    if ([')', ']'].includes(token.text) && pairs.has(tail)) {
+      start = pairs.get(tail);
+      if (hasBase(tokens[start - 1])) continue;
+    } else if (token.text === '>') {
+      let open = tail, depth = 1;
+      while (--open >= 0) {
+        if (tokens[open].text === '>') depth++;
+        if (tokens[open].text === '<' && --depth === 0) break;
+      }
+      if (!expressionName(tokens[open - 1]) || parseType(tokens, open - 1, start)?.next !== start) break;
+      start = open - 1;
+    } else if (expressionName(token) || ['string', 'char', 'number'].includes(token.kind)) start = tail;
+    else break;
+    if (!memberAccess.has(tokens[start - 1]?.text)) break;
+    if (!hasBase(tokens[start - 2])) {
+      if (tokens[start - 1].text === '.') start--;
+      break;
+    }
+    start--;
   }
+  while (['new', 'unsafe', 'await'].includes(tokens[start - 1]?.text)) start--;
   return start;
+}
+function activeExpression(file, end) {
+  const { tokens, pairs } = file;
+  for (let i = end - 1; i >= 0; i--) {
+    const token = tokens[i];
+    if ([')', ']', '}'].includes(token.text) && pairs.has(i)) { i = pairs.get(i); continue; }
+    if (token.text === '(' || token.text === '[' || ['if', 'while'].includes(token.text)) return i;
+    if ([';', '{', '}'].includes(token.text)) break;
+  }
+  return -1;
+}
+function argumentsBefore(file, open, end) {
+  const { tokens, pairs } = file, parts = [];
+  let first = open + 1;
+  for (let i = first; i < end; i++) {
+    const token = tokens[i];
+    if (['(', '[', '{'].includes(token.text) && pairs.has(i)) { i = pairs.get(i); continue; }
+    if (token.text === '<' && expressionName(tokens[i - 1])) {
+      const generic = parseType(tokens, i - 1, end);
+      if (generic?.type.args.length && (generic.next === end ||
+          ['(', '.', '?.', '::', ','].includes(tokens[generic.next]?.text))) {
+        i = generic.next - 1;
+        continue;
+      }
+    }
+    if (token.text === ',') { parts.push([first, i]); first = i + 1; }
+  }
+  parts.push([first, end]);
+  return parts;
 }
 function actual(symbol) { return symbol.declaration || symbol; }
 function same(a, b) { a = actual(a); b = actual(b); return a.uri === b.uri && a.nameStart === b.nameStart; }
@@ -36,10 +85,9 @@ class Services {
     const visible = this.workspace.visible(file, offset).find(s => s.name === name);
     const isType = symbol => record(symbol) || symbol?.kind === 'typeAlias';
     if (isType(visible) && parseType(tokens, start, end)?.next === end) return true;
-    if (visible || tokens[start + 1]?.text !== '.') return false;
-    const imported = this.workspace.imports(file).find(imp => imp.alias === name);
-    const qualified = imported?.file?.roots.find(s => s.exported && s.name === tokens[start + 2]?.text);
-    return isType(qualified) && parseType(tokens, start + 2, end)?.next === end;
+    if (visible) return false;
+    const typed = parseType(tokens, start, end);
+    return typed?.next === end && isType(this.workspace.qualifiedDeclaration(file, typed.type.name));
   }
   candidates(file, index, offset) {
     const token = file.tokens[index]; if (!token) return [];
@@ -47,12 +95,11 @@ class Services {
     if (binding) return [binding];
     const declared = file.symbols.find(s => s.nameStart === token.start); if (declared) return [declared];
     const previous = file.tokens[index - 1];
-    if (previous?.text === '.' || previous?.text === '?.') {
+    if (['.', '?.', '::'].includes(previous?.text)) {
       const end = index - 1, start = expressionStart(file, end);
-      const namespace = end - start === 1 &&
-        !this.workspace.visible(file, offset).some(s => s.name === file.tokens[start]?.text) &&
-        this.workspace.imports(file).find(imp => imp.alias === file.tokens[start]?.text);
-      if (namespace?.file) return namespace.file.roots.filter(s => s.exported && s.name === token.text);
+      const namespace = this.workspace.moduleReceiver(file, start, end, offset);
+      if (namespace?.file) return namespace.file.roots.filter(s => s.exported && s.name === token.text &&
+        (!namespace.names.length || namespace.names.includes(s.name)));
       const receiver = this.workspace.infer(file, start, end, offset);
       const staticAccess = this.typeReceiver(file, start, end, offset);
       return this.workspace.members(file, receiver, offset, { static: staticAccess }).filter(s => s.name === token.text);
@@ -90,31 +137,67 @@ class Services {
     const offset = file.text.startsWith('\uFEFF') ? 1 : 0;
     return [{ range: range(file, offset, offset), newText: additions.map(module => `import ${module};`).join('\n') + '\n' }];
   }
-  completion(uri, pos) {
+  completion(uri, pos, trigger) {
     const file = this.file(uri); if (!file) return [];
     const offset = offsetAt(file, pos);
     if (file.comments.some(c => c.start <= offset && offset <= c.end) || file.tokens.some(t => ['string', 'char'].includes(t.kind) && t.start < offset && offset < t.end)) return [];
     const before = file.text.slice(0, offset), prefix = /[A-Za-z_][A-Za-z0-9_]*$/.exec(before)?.[0] || '';
     const wordStart = offset - prefix.length;
+    const wordEnd = offset + (/^[A-Za-z0-9_]*/.exec(file.text.slice(offset))[0].length);
     const line = before.slice(before.lastIndexOf('\n') + 1);
     const importMatch = /^\s*import\s+([\w.]*)$/.exec(line) || /^\s*.*\bfrom\s+([\w.]*)$/.exec(line);
     if (importMatch) {
       const fragment = importMatch[1]; const start = offset - fragment.length;
-      return [...new Set([...this.workspace.files.values()].map(f => this.workspace.moduleName(f)))].filter(name => name.startsWith(fragment)).map(name => ({ label: name, kind: 9, detail: 'Less module', textEdit: { range: range(file, start, offset), newText: name } }));
+      const names = [...this.workspace.files.values()].filter(candidate => candidate !== file)
+        .map(candidate => this.workspace.moduleName(candidate));
+      return [...new Set(names)].filter(name => name.startsWith(fragment)).map(name => ({ label: name, kind: 9, detail: 'Less module', textEdit: { range: range(file, start, offset), newText: name } }));
     }
     const preceding = file.tokens.filter(t => t.end <= wordStart); const dot = preceding.at(-1);
     const afterThrows = dot?.text === 'throws' || (dot?.text === '(' && preceding.at(-2)?.text === 'throws');
+    const contextual = !memberAccess.has(dot?.text) && !afterThrows
+      ? this.expressionContext(file, preceding.length, offset) : null;
+    const expectedTypes = contextual?.types || [];
+    if (['(', ',', '['].includes(trigger) && !contextual && !afterThrows) return [];
+    const typeRank = type => {
+      const bare = t => typeText({ ...t, constant: false, reference: false });
+      return type && expectedTypes.some(t => bare(t) === bare(type) ||
+        (type.name === 'null' && (t.nullable || t.pointer))) ? '0' : '1';
+    };
     let candidates = [], receiver;
-    if (dot?.text === '.' || dot?.text === '?.') {
+    if (['.', '?.', '::'].includes(dot?.text)) {
       const end = file.tokens.indexOf(dot), start = expressionStart(file, end);
-      const namespace = end - start === 1 &&
-        !this.workspace.visible(file, offset).some(s => s.name === file.tokens[start]?.text) &&
-        this.workspace.imports(file).find(imp => imp.alias === file.tokens[start]?.text);
-      if (namespace?.file) candidates = namespace.file.roots.filter(s => s.exported).map(s => ({ symbol: s }));
+      const namespace = this.workspace.moduleReceiver(file, start, end, offset);
+      const pathPrefix = file.tokens.slice(start, end).map(token => token.text).join('') + '.';
+      const submodules = dot.text === '.' &&
+        !this.workspace.visible(file, offset).some(s => s.name === file.tokens[start]?.text)
+        ? this.workspace.imports(file).filter(imp => imp.qualifier && imp.qualifier.startsWith(pathPrefix)) : [];
+      if (namespace?.file || submodules.length) {
+        if (namespace?.file)
+          candidates = namespace.file.roots.filter(s => s.exported &&
+            (!namespace.names.length || namespace.names.includes(s.name))).map(s => ({ symbol: s }));
+        for (const imp of submodules) {
+          const name = imp.qualifier.slice(pathPrefix.length).split('.')[0];
+          candidates.push({ symbol: { name, kind: 'module', docs: imp.module, builtin: true } });
+        }
+      }
       else {
         receiver = this.workspace.infer(file, start, end, offset);
         const staticAccess = this.typeReceiver(file, start, end, offset);
         candidates = this.workspace.members(file, receiver, offset, { static: staticAccess }).map(symbol => ({ symbol }));
+        if (dot.text === '::' && staticAccess) {
+          const declaration = this.workspace.typeSymbol(file, receiver);
+          const addQuery = (name, docs, generic = false, result = 'var') => candidates.push({
+            symbol: { name, kind: generic ? 'keyword' : 'function', type: { name: result }, params: [], docs, builtin: true }
+          });
+          if (['class', 'enum'].includes(declaration?.kind))
+            addQuery('Name', 'The declared name of this class or enum, without module or generic arguments.', false, 'string');
+          if (declaration?.kind === 'class' && !declaration.modifiers?.includes('static'))
+            addQuery('Instances', 'Snapshot of the live instances of this class and its subclasses.');
+          if (['class', 'interface'].includes(declaration?.kind)) addQuery('DerivedTypes', 'Derived types visible in the loaded modules.');
+          if (declaration?.kind === 'annotation') addQuery('Dispatch', 'Invoke matching annotated handlers.', true);
+          addQuery('HasAnnotation', 'Check whether the type carries the specified annotation.', true);
+          addQuery('GetAnnotation', 'Read the specified annotation and its arguments.', true);
+        }
         if (this.autoImports && !staticAccess && !receiver.arrays?.length) for (const source of this.workspace.files.values()) for (const symbol of source.symbols) {
           if (symbol.exported && symbol.extensionType?.name === receiver.name &&
               !file.imports.some(imp => imp.module === this.workspace.moduleName(source) && imp.names.length === 0) &&
@@ -124,8 +207,12 @@ class Services {
     } else {
       candidates = this.workspace.visible(file, offset).map(symbol => ({ symbol }));
       for (const name of [...primitives, ...keywords, ...contextualKeywords]) candidates.push({ symbol: { name, kind: 'keyword', type: { name }, docs: '', builtin: true } });
-      for (const imp of this.workspace.imports(file)) if (imp.alias && !candidates.some(c => c.symbol.name === imp.alias)) candidates.push({ symbol: { name: imp.alias, kind: 'module', docs: imp.module, builtin: true } });
-      if (this.autoImports) {
+      for (const imp of this.workspace.imports(file)) {
+        const name = imp.qualifier && imp.qualifier.split('.')[0];
+        if (name && !candidates.some(c => c.symbol.name === name))
+          candidates.push({ symbol: { name, kind: 'module', docs: imp.module, builtin: true } });
+      }
+      if (this.autoImports && (!contextual || prefix)) {
         const visible = new Set(candidates.map(c => c.symbol.name));
         for (const source of this.workspace.files.values()) if (source !== file && !this.workspace.moduleName(source).startsWith('std.internal.')) for (const symbol of source.roots) if (symbol.exported && !visible.has(symbol.name) && (!symbol.name.startsWith('__') || symbol.nativeSymbol)) candidates.push({ symbol, module: this.workspace.moduleName(source) });
       }
@@ -133,16 +220,23 @@ class Services {
     const seen = new Set(), output = [];
     for (const candidate of candidates) {
       const symbol = candidate.symbol;
+      if (dot?.text === '@' && symbol.kind !== 'annotation') continue;
       if (afterThrows && !record(symbol) && !['typeAlias', 'typeParameter'].includes(symbol.kind) &&
           !(primitives.has(symbol.name) && !['void', 'var', 'type'].includes(symbol.name))) continue;
       if ((callable(symbol) && /^operator(?: |\[|\()/.test(symbol.name)) || (prefix && !symbol.name.toLowerCase().startsWith(prefix.toLowerCase()))) continue;
       const key = symbol.name + ':' + (callable(symbol) ? signature(symbol) : symbol.kind) + ':' + (candidate.module || ''); if (seen.has(key)) continue; seen.add(key);
-      const isFunction = callable(symbol), alreadyOpen = /^\s*\(/.test(file.text.slice(offset));
+      const isFunction = callable(symbol), alreadyOpen = /^\s*\(/.test(file.text.slice(wordEnd));
       const required = (symbol.params || []).filter(p => p.default === undefined);
       const insertion = isFunction && !alreadyOpen ? symbol.name + '(' + required.map((p, i) => '${' + (i + 1) + ':' + p.name + '}').join(', ') + ')$0' : symbol.name;
       const effective = symbol.type?.name === 'var' ? this.workspace.symbolType(this.file(symbol.uri) || file, symbol, offset) : symbol.type;
       const detail = isFunction ? signature(symbol, receiver) : symbol.kind === 'keyword' ? 'Less keyword' : symbol.kind === 'module' ? 'Module ' + symbol.docs : `${typeText(effective)} ${symbol.name}`;
-      output.push({ label: symbol.name, labelDetails: { description: candidate.module || (isFunction ? typeText(symbol.type) : '') }, kind: symbol.kind === 'keyword' ? 14 : symbol.kind === 'module' ? 9 : kinds[symbol.kind] || 6, detail, documentation: { kind: 'markdown', value: symbol.docs || '' }, sortText: (candidate.module ? '3' : symbol.builtin ? '2' : '0') + symbol.name, filterText: symbol.name, insertTextFormat: isFunction && !alreadyOpen ? 2 : 1, textEdit: { range: range(file, wordStart, offset), newText: insertion }, additionalTextEdits: this.importEdits(file, symbol, candidate.module), command: isFunction ? { title: 'Parameter hints', command: 'editor.action.triggerParameterHints' } : undefined });
+      let contextualType = effective;
+      if (record(symbol) || symbol.kind === 'typeAlias') contextualType = null;
+      if (symbol.kind === 'keyword')
+        contextualType = ['true', 'false'].includes(symbol.name) ? { name: 'bool' } :
+          symbol.name === 'null' ? { name: 'null' } : null;
+      const priority = expectedTypes.length ? typeRank(contextualType) : '';
+      output.push({ label: symbol.name, labelDetails: { description: candidate.module || (isFunction ? typeText(effective) : '') }, kind: symbol.kind === 'keyword' ? 14 : symbol.kind === 'module' ? 9 : kinds[symbol.kind] || 6, detail, documentation: { kind: 'markdown', value: symbol.docs || '' }, sortText: priority + (candidate.module ? '3' : symbol.builtin ? '2' : '0') + symbol.name, filterText: symbol.name, insertTextFormat: isFunction && !alreadyOpen ? 2 : 1, textEdit: { range: range(file, wordStart, wordEnd), newText: insertion }, additionalTextEdits: this.importEdits(file, symbol, candidate.module), command: isFunction ? { title: 'Parameter hints', command: 'editor.action.triggerParameterHints' } : undefined });
       if (output.length >= 400) break;
     }
     return output;
@@ -166,18 +260,60 @@ class Services {
     if (imp) { const module = this.workspace.module(file, imp.module); return module ? [{ uri: module.uri, range: range(module, 0, 0) }] : []; }
     return this.resolve(file, tokenAt(file, offset), offset).filter(s => s.uri).map(symbol => { symbol = actual(symbol); return { uri: symbol.uri, range: range(this.file(symbol.uri), symbol.nameStart, symbol.nameEnd) }; });
   }
-  signatureHelp(uri, pos) {
-    const file = this.file(uri); if (!file) return null;
-    const offset = offsetAt(file, pos); let open = -1;
-    for (let i = 0; i < file.tokens.length && file.tokens[i].start < offset; i++) if (file.tokens[i].text === '(' && (file.pairs.get(i) === undefined || file.tokens[file.pairs.get(i)].start >= offset)) open = i;
-    if (open < 1) return null;
+  callCandidates(file, open, offset) {
+    if (open < 1 || file.tokens[open].text !== '(') return [];
     let nameIndex = open - 1;
     if (file.tokens[nameIndex].text === '>') { let depth = 1; for (nameIndex--; nameIndex >= 0; nameIndex--) { if (file.tokens[nameIndex].text === '>') depth++; if (file.tokens[nameIndex].text === '<' && --depth === 0) { nameIndex--; break; } } }
-    const candidates = this.candidates(file, nameIndex, offset).filter(callable); if (!candidates.length) return null;
-    let end = open + 1; while (end < file.tokens.length && file.tokens[end].start < offset) end++;
-    const parts = split(file.tokens, open + 1, end), actualArgs = parts.map(([a, b]) => this.workspace.infer(file, a, b, offset));
-    const before = file.text.slice(file.tokens[open].end, offset).trimEnd();
-    const active = Math.max(0, parts.length - (before.endsWith(',') ? 0 : 1));
+    if (!expressionName(file.tokens[nameIndex])) return [];
+    const direct = file.symbols.find(symbol => symbol.initializer?.constructorOpen === open);
+    if (!direct && file.symbols.some(symbol => callable(symbol) && symbol.nameStart === file.tokens[nameIndex].start))
+      return [];
+    let candidates;
+    if (direct) candidates = this.workspace.constructors(file, direct.type, offset);
+    else {
+      const targets = this.candidates(file, nameIndex, offset);
+      candidates = targets.filter(callable);
+      if (!candidates.length) {
+        const typed = parseType(file.tokens, nameIndex, open)?.type;
+        candidates = targets.flatMap(symbol => {
+          if (record(symbol)) return this.workspace.constructors(file, typed || symbol.type, offset, symbol);
+          if (symbol.kind === 'typeAlias') return this.workspace.constructors(file, typed || { name: symbol.name }, offset);
+          return [];
+        });
+      }
+    }
+    return candidates;
+  }
+  expressionContext(file, end, offset) {
+    const { tokens } = file;
+    for (let open = activeExpression(file, end); open >= 0; open = activeExpression(file, open)) {
+      if (['if', 'while'].includes(tokens[open].text)) return { types: [{ name: 'bool' }] };
+      if (tokens[open].text === '[') {
+        const type = this.workspace.infer(file, expressionStart(file, open), open, offset);
+        if (type.name === 'map') return { types: type.args.slice(0, 1) };
+        if (type.arrays?.length || ['string', 'Array'].includes(type.name)) return { types: [{ name: 'usize' }] };
+      }
+      const candidates = this.callCandidates(file, open, offset);
+      if (!candidates.length) continue;
+      const parts = argumentsBefore(file, open, end);
+      const active = parts.length - 1;
+      const completed = parts.slice(0, active).map(([a, b]) => this.workspace.infer(file, a, b, offset));
+      const exact = candidates.filter(symbol => completed.every((type, i) =>
+        type.name === 'unknown' || symbol.params[i]?.type.name === type.name));
+      const relevant = exact.length ? exact : candidates;
+      const types = relevant.map(symbol => symbol.params[active]?.type).filter(Boolean);
+      return { types, active, candidates, parts };
+    }
+    return null;
+  }
+  signatureHelp(uri, pos) {
+    const file = this.file(uri); if (!file) return null;
+    const offset = offsetAt(file, pos);
+    const end = file.tokens.filter(token => token.start < offset).length;
+    const context = this.expressionContext(file, end, offset);
+    if (!context?.candidates) return null;
+    const { candidates, active, parts } = context;
+    const actualArgs = parts.filter(([a, b]) => a < b).map(([a, b]) => this.workspace.infer(file, a, b, offset));
     const chosen = this.workspace.choose(candidates, actualArgs, file, offset)?.symbol;
     return { signatures: candidates.map(symbol => ({ label: symbol.compilerSignature || signature(symbol), documentation: symbol.docs, parameters: (symbol.params || []).map(p => ({ label: `${typeText(p.type)} ${p.name}${p.default !== undefined ? ' = ' + p.default : ''}` })), activeParameter: Math.min(active, Math.max(0, symbol.params.length - 1)) })), activeSignature: Math.max(0, candidates.indexOf(chosen)), activeParameter: active };
   }

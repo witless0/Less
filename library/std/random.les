@@ -4,7 +4,7 @@ import std.math;
 # It is suitable for games and sampling, not cryptographic secrets.
 export struct Random {
     private u64 state=0;
-    Random() { state=core.___entropy(); }
+    Random() { state=std.internal.core.___entropy(); }
     Random(u64 seed) { state=seed; }
     void seed(u64 value) { state=value; }
     u64 nextU64() {
@@ -16,11 +16,11 @@ export struct Random {
     }
     double number() { return ((nextU64()>>11) as double) * (1.0/9007199254740992.0); }
     double number(double minimum,double maximum) {
-        if !math.isFinite(minimum) || !math.isFinite(maximum) || minimum>maximum { core.___panic("invalid random bounds"); }
-        return math.lerp(minimum,maximum,number());
+        if !std.math.isFinite(minimum) || !std.math.isFinite(maximum) || minimum>maximum { std.internal.core.___panic("invalid random bounds"); }
+        return std.math.lerp(minimum,maximum,number());
     }
     long integer(long minimum,long maximum) {
-        if minimum>maximum { core.___panic("invalid random bounds"); }
+        if minimum>maximum { std.internal.core.___panic("invalid random bounds"); }
         u64 width=(maximum as u64)-(minimum as u64)+1;
         u64 bits=nextU64();
         # A zero width is the full 64-bit interval. Rejection removes modulo bias.
@@ -32,19 +32,19 @@ export struct Random {
         return ((minimum as u64)+bits) as long;
     }
     double normal(double mean=0,double deviation=1) {
-        if !math.isFinite(mean) || !math.isFinite(deviation) || deviation<0 { core.___panic("invalid normal distribution"); }
+        if !std.math.isFinite(mean) || !std.math.isFinite(deviation) || deviation<0 { std.internal.core.___panic("invalid normal distribution"); }
         if deviation==0 { return mean; }
         double u=number(); while u==0 {u=number();}
-        return mean+deviation*math.sqrt(-2*math.log(u))*math.cos(math.tau*number());
+        return mean+deviation*std.math.sqrt(-2*std.math.log(u))*std.math.cos(std.math.tau*number());
     }
     void shuffle<T>(&T[] values) {
         usize count=values.size();
         while count>1 { count-=1; usize at=integer(0,count as long) as usize;
-            if at!=count {T temporary=core.___take(values[count]); values[count]=core.___take(values[at]); values[at]=core.___take(temporary);}
+            if at!=count {T temporary=std.internal.core.___take(values[count]); values[count]=std.internal.core.___take(values[at]); values[at]=std.internal.core.___take(temporary);}
         }
     }
     bool chance(double probability) {
-        if !math.isFinite(probability) || probability<0 || probability>1 {core.___panic("invalid probability");}
+        if !std.math.isFinite(probability) || probability<0 || probability>1 {std.internal.core.___panic("invalid probability");}
         return number()<probability;
     }
 };

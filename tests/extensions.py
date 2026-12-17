@@ -51,9 +51,9 @@ if __name__ == '__main__':
         folder = Path(directory)
         (folder/'base.les').write_text('export class Box<T> { T item; Box(T n) { item=n; } };')
         for mode in ['exported', 'private', 'transitive']:
-            (folder/'extras.les').write_text('import base; '+('' if mode=='private' else 'export ')+'extension<T> const Box<T> { T readValue() { return this.item; } };')
-            (folder/'bridge.les').write_text('import extras; export int anchor() { return 0; }')
-            (folder/'main.les').write_text('import base; import '+('bridge' if mode=='transitive' else 'extras')+'; int main() { Box<int> b(7); return b.readValue(); }')
+            (folder/'extras.les').write_text('import base as base; '+('' if mode=='private' else 'export ')+'extension<T> const Box<T> { T readValue() { return this.item; } };')
+            (folder/'bridge.les').write_text('import extras as extras; export int anchor() { return 0; }')
+            (folder/'main.les').write_text('import base as base; import '+('bridge' if mode=='transitive' else 'extras')+'; int main() { Box<int> b(7); return b.readValue(); }')
             result = subprocess.run([str(COMPILER),str(folder/'main.les'),'-o',str(folder/'main.exe')], capture_output=True, text=True, timeout=120)
             ok = (result.returncode == 0 and subprocess.run([str(folder/'main.exe')], timeout=10).returncode == 7) if mode=='exported' else result.returncode != 0 and 'unknown member' in result.stderr
             print(('PASS ' if ok else 'FAIL ')+'extension_module_'+mode, flush=True)

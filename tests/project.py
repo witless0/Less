@@ -13,10 +13,10 @@ root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="less project ") as directory:
     project = Path(directory)
     (project / "main.lss").write_text("""
-import numbers;
-import std.system;
-import std.testing;
-import separate;
+import numbers as numbers;
+import std.system as system;
+import std.testing as testing;
+import separate as separate;
 int main() {
     var args=system.arguments();
     if args.length()!=2 || args[1]!="two words" { return 1; }

@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="less semantic Юникод ") as direct
         result = subprocess.run([str(COMPILER), str(source), "--analyze-json", "--source-stdin",
                                  "--backend", str(folder / "backend-must-not-run.exe"), "-I", str(ROOT / "library")],
                                 input=text.encode("utf8"), capture_output=True, timeout=15)
+        assert result.stdout, (text, result.returncode, result.stderr)
         data = json.loads(result.stdout)
         check(data["schemaVersion"] == 1 and data["positionEncoding"] == "utf-16", data)
         check(result.returncode == (0 if data["success"] else 1), result.stderr)
@@ -88,11 +89,11 @@ with tempfile.TemporaryDirectory(prefix="less semantic Юникод ") as direct
                    'class Child extends Parent {}; async int work(new Child input) { return 0; }')
     check(not data["success"] and any("async parameters must own" in d["message"]
                                       for d in data["diagnostics"]), data["diagnostics"])
-    data = analyze('import std.task; async int load() { return 7; } '
+    data = analyze('import std.task as task; async int load() { return 7; } '
                    'async int next() { return await task.withTimeout(load(), 0.1); }')
     issue, = [d for d in data["diagnostics"] if d["code"] == "S_UNHANDLED_ERROR"]
     check(issue["data"]["errorTypes"] == ["TaskTimeout"], issue)
-    data = analyze('import std.task; exception E<T> { T value; }; '
+    data = analyze('import std.task as task; exception E<T> { T value; }; '
                    'async Task<int> fail() throws E<int> { throw E<int>(1); } '
                    'async int wrong() throws E<string> { return await fail(); }')
     check(any(d["code"] == "S_UNHANDLED_ERROR" and "E<int>" in d["message"] for d in data["diagnostics"]), data)
@@ -129,6 +130,51 @@ with tempfile.TemporaryDirectory(prefix="less semantic Юникод ") as direct
     check(not data["success"] and any(
         d["severity"] == 1 and "while borrowed" in d["message"] for d in data["diagnostics"]
     ), data)
+    data = analyze("""int[..] select(int[..] a, int[..] b, bool second) {
+    var view = a;
+    if second { view = b; }
+    return view;
+}
+int[..] forward(int[..] a, int[..] b) { return select(a, b, false); }
+int main() {
+    int[] first = {1};
+    int[] second = {2};
+    var held = forward(first[..], second[..]);
+    second.pushBack(3);
+    return held[0];
+}""")
+    issue, = [d for d in data["diagnostics"] if d["severity"] == 1]
+    check(issue["code"] == "S_BORROW_CONFLICT" and "second" in issue["message"], issue)
+    check(len(issue["relatedInformation"]) == 2, issue)
+    check({n["range"]["start"]["line"] for n in issue["relatedInformation"]} == {8, 9}, issue)
+    for case_text, code in [
+        ("int main(){ int[] a={1}; int[] replacement={2}; int[]& alias=a; "
+         "var view=a[..]; alias=replacement; return view[0]; }", "S_BORROW_CONFLICT"),
+        ("struct Box { int[..] data; }; Box bad(){ int[] local={1}; return Box(local[..]); }",
+         "S_LIFETIME"),
+        ("struct Box<T> { T[..] data; }; Box<int> bad(){ int[] local={1}; "
+         "Box<int> box(local[..]); return box; }", "S_LIFETIME"),
+        ("exception Failed { int code; }; void fail() throws Failed { throw Failed(1); } "
+         "int main(){ int[] a={1}; int[] b={2}; var view=a[..]; "
+         "try { var intermediate=b[..]; view=intermediate; fail(); view=a[..]; } "
+         "catch(Failed error) { b.pushBack(3); } "
+         "return view[0]; }", "S_BORROW_CONFLICT"),
+        ("int main(){ int[] a={1}; int[] b={2}; var view=a[..]; int i=0; "
+         "while i<2 { b.pushBack(3); var intermediate=b[..]; view=intermediate; i+=1; } "
+         "return view[0]; }", "S_BORROW_CONFLICT"),
+    ]:
+        data = analyze(case_text)
+        check(any(issue["code"] == code for issue in data["diagnostics"]), data["diagnostics"])
+    data = analyze("int main(){ int[] a={1}; int[] replacement={2}; int[]& alias=a; "
+                   "var view=a[..]; int last=view[0]; alias=replacement; return last; }")
+    check(data["success"], data["diagnostics"])
+    data = analyze("int pick(long n) { return 1; }\n"
+                   "int pick(double n) { return 2; }\n"
+                   "int pick(string n) { return 3; }\n"
+                   "int main() { return pick(7); }")
+    issue, = [d for d in data["diagnostics"] if d["severity"] == 1]
+    check(issue["code"] == "S_AMBIGUOUS_OVERLOAD", issue)
+    check({note["range"]["start"]["line"] for note in issue["relatedInformation"]} == {0, 1}, issue)
     data = analyze('int main(){int n=7;int* p=unsafe &n;unsafe return *p;}')
     check(data["success"], data["diagnostics"])
 
@@ -215,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix="less semantic Юникод ") as direct
         'int read(int* p) { return p[0]; }',
         'int read(int* p) { return *p; }',
         'unsafe void trustedCall() {} int main() { trustedCall(); return 0; }',
-        'import std.memory; int main() { var ptr=memory.allocate<int>(); return 0; }',
+        'import std.memory as memory; int main() { var ptr=memory.allocate<int>(); return 0; }',
     ):
         data = analyze(source_text)
         check(not data["success"] and any(d["code"] == "S_UNSAFE_REQUIRED" for d in data["diagnostics"]),
@@ -245,10 +291,10 @@ with tempfile.TemporaryDirectory(prefix="less semantic Юникод ") as direct
     check(not list(folder.glob("*.cpp")) and not list(folder.glob("*.exe")), "analysis created backend output")
 
     (folder / "math.les").write_text("export int answer() { return 7; }", encoding="utf8")
-    data = analyze("import math; int main() { return math.answer(); }")
+    data = analyze("import math as math; int main() { return math.answer(); }")
     check(data["success"] and len(data["files"]) == 2, data)
     check(any(s["path"].endswith("math.les") and s["name"] == "answer" for s in data["symbols"]), data)
-    data = analyze('import std.console; int main() { console.writeLine("Привет"); return 0; }')
+    data = analyze('import std.console as console; int main() { console.writeLine("Привет"); return 0; }')
     check(data["success"], data["diagnostics"])
     check(len(data["symbols"]) > 100 and len(data["expressions"]) > 500, "stdlib was not analyzed")
     check(all(not e["target"] or e["target"] in {s["id"] for s in data["symbols"]} for e in data["expressions"]), "unresolved symbol IDs")

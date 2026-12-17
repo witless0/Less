@@ -5,8 +5,8 @@
 `library/std/unicode.les` implements Unicode logic in Less. `uString` owns valid UTF-8, while ordinary `string` can hold arbitrary bytes. Text operations count **code points**. A user-perceived character or screen column can span multiple code points. The example uses Cyrillic letters and an emoji to demonstrate this.
 
 ```text
-import std.unicode;
-import std.console;
+import std.unicode as unicode;
+import std.console as console;
 
 uString text("Привет, мир! 🚀");
 console.writeLine(text);

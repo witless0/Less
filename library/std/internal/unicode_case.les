@@ -38,11 +38,11 @@ string mapped(string table,u32 value) {
         else if value>word(table,index) {lo=mid+1;}
         else {
             string result="";
-            for i in 0..word(table,index+1) {result+=utf8.encode(word(table,index+2+i));}
+            for i in 0..word(table,index+1) {result+=std.internal.utf8.encode(word(table,index+2+i));}
             return result;
         }
     }
-    return utf8.encode(value);
+    return std.internal.utf8.encode(value);
 }
 export string upper(u32 value) {return mapped(upperMapping,value);}
 export string lower(u32 value) {return mapped(lowerMapping,value);}

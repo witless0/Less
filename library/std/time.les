@@ -1,24 +1,29 @@
 import std.internal.core;
 import std.math;
-export double now() { return core.___monotonic(); }
-export long unixMillis() { return core.___wallMillis(); }
+export double now() { return std.internal.core.___monotonic(); }
+export long unixMillis() { return std.internal.core.___wallMillis(); }
 export void sleep(double seconds) {
-    if !math.isFinite(seconds) || seconds<0 || seconds>31536000 { core.___panic("invalid sleep duration"); }
-    core.___sleepSeconds(seconds);
+    if !std.math.isFinite(seconds) || seconds<0 || seconds>31536000 { std.internal.core.___panic("invalid sleep duration"); }
+    std.internal.core.___sleepSeconds(seconds);
 }
 export struct Stopwatch {
-    private double started=core.___monotonic();
-    void reset() { started=core.___monotonic(); }
-    double elapsed() const { return core.___monotonic()-started; }
+    private double started=std.internal.core.___monotonic();
+    void reset() { started=std.internal.core.___monotonic(); }
+    double elapsed() const { return std.internal.core.___monotonic()-started; }
+    double restart() {
+        double el = elapsed();
+        reset();
+        return el;
+    }
 };
 export struct FrameClock {
-    private double last=core.___monotonic();
+    private double last=std.internal.core.___monotonic();
     private double accumulator=0;
     private double step=0.016666666666666666;
     FrameClock(double fixedStep=0.016666666666666666) {
-        if !math.isFinite(fixedStep) || fixedStep<=0 { core.___panic("invalid fixed time step"); } step=fixedStep;
+        if !std.math.isFinite(fixedStep) || fixedStep<=0 { std.internal.core.___panic("invalid fixed time step"); } step=fixedStep;
     }
-    double tick() { double n=core.___monotonic(); double d=math.min(n-last,0.25); last=n; accumulator+=d; return d; }
+    double tick() { double n=std.internal.core.___monotonic(); double d=std.math.min(n-last,0.25); last=n; accumulator+=d; return d; }
     bool consumeStep() { if accumulator<step { return false; } accumulator-=step; return true; }
     double alpha() const { return accumulator/step; }
     double fixedDelta() const { return step; }
@@ -37,7 +42,7 @@ export struct FrameProfiler {
     private usize next = 0;
 
     bool record(double seconds) {
-        if !math.isFinite(seconds) || seconds < 0 { return false; }
+        if !std.math.isFinite(seconds) || seconds < 0 { return false; }
         samples[next] = seconds;
         next = (next + 1) % samples.length();
         if count < samples.length() { count += 1; }

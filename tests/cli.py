@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="less cli & (test) ") as folder:
     check("native_execution",subprocess.run([str(output)],timeout=10).returncode==7)
     result=run(source,"-Os","--lto","-o",output)
     check("size_lto_execution",result.returncode==0 and subprocess.run([str(output)],timeout=10).returncode==7,result)
-    source.write_text("import values; int main() { return answer(); }",encoding="utf-8")
+    source.write_text("import values as values; int main() { return answer(); }",encoding="utf-8")
     values=folder/"values.les"
     values.write_text("export int answer() { return 7; }",encoding="utf-8")
     report=folder/"build-info.json"
@@ -84,15 +84,15 @@ with tempfile.TemporaryDirectory(prefix="less cli & (test) ") as folder:
     check("object_lto_COFF_x64",result.returncode==0 and struct.unpack_from("<H",obj.read_bytes())[0]==0x8664,result)
     result=run(source,"--check")
     check("check_without_main",result.returncode==0,result)
-    source.write_text("import cycle; int main() { return 0; }",encoding="utf-8")
-    (folder/"cycle.les").write_text("import cycle;",encoding="utf-8")
+    source.write_text("import cycle as cycle; int main() { return 0; }",encoding="utf-8")
+    (folder/"cycle.les").write_text("import cycle as cycle;",encoding="utf-8")
     result=run(source,"--check")
     check("import_cycle",result.returncode!=0 and "cyclic module import" in result.stderr,result)
     result=run(source,"--not-an-option")
     check("unknown_option",result.returncode!=0 and "unknown option" in result.stderr,result)
     lss=folder/"mixed.lss"
-    lss.write_text("import numbers; int main() { return sum(); }",encoding="utf-8")
-    (folder/"numbers.les").write_text("import tail; export int sum() { return tailValue()+4; }",encoding="utf-8")
+    lss.write_text("import numbers as numbers; int main() { return sum(); }",encoding="utf-8")
+    (folder/"numbers.les").write_text("import tail as tail; export int sum() { return tailValue()+4; }",encoding="utf-8")
     (folder/"tail.lss").write_text("export int tailValue() { return 3; }",encoding="utf-8")
     result=run(lss,"-o",output)
     check("lss_entry_and_mixed_imports",result.returncode==0 and subprocess.run([str(output)],timeout=10).returncode==7,result)

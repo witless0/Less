@@ -51,6 +51,24 @@ The following rules apply.
 
 User-defined conversions extend the original Less 1.7 grammar. See the text library for string-to-number parsing.
 
+## Class upcasts and ownership
+
+A derived class can be used through a base reference without transferring ownership. When the destination owns a base-class value, an upcast moves the derived owner. The original object keeps its identity and virtual methods. Destroying the base owner also runs the derived destructor.
+
+```less
+class Item {};
+class Sword extends Item {};
+
+Item[] inventory;
+Sword sword;
+inventory.pushBack(sword);
+inventory.pushBack(Sword() as Item);
+```
+
+`sword` is moved by the first insertion and can only be used again after reinitialization. An owning upcast requires a movable owner. A borrowed or const object cannot be used for an owning upcast. Casting a base owner back to a derived owner with `as` is unsupported.
+
+An ordinary `Base? value` parameter borrows an optional class for reading. `Base?&` explicitly requests a mutable nullable borrow, while `const Base?&` requests a read-only one. A borrow can point to an existing derived object and retains virtual behavior after a null check. Storing or returning a borrow requires its owner to remain alive. A local `Base?` without a reference modifier still owns its value when present.
+
 ## Example with console and dynamic array
 
 See `examples/conversions.les` for the complete example.

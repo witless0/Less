@@ -11,15 +11,15 @@ extern "runtime.coroutines" {
     };
 }
 void checkDelay(double seconds) {
-    if !math.isFinite(seconds) || seconds<0 || seconds>31536000 {core.___panic("invalid task delay");}
+    if !std.math.isFinite(seconds) || seconds<0 || seconds>31536000 {std.internal.core.___panic("invalid task delay");}
 }
 export Task<void> delay(double seconds) {
     checkDelay(seconds);
-    return coroutines.___suspend(seconds);
+    return std.internal.coroutines.___suspend(seconds);
 }
-export Task<void> yieldNow() {return coroutines.___suspend(0.0);}
-export bool poll() {return coroutines.___step(false);}
-export void run() {while coroutines.___step(true) {}}
+export Task<void> yieldNow() {return std.internal.coroutines.___suspend(0.0);}
+export bool poll() {return std.internal.coroutines.___step(false);}
+export void run() {while std.internal.coroutines.___step(true) {}}
 export void start<T>(&Task<T> job) {job.start();}
 
 # Run at most budget ready resumptions without waiting for timers.
@@ -51,7 +51,7 @@ export async (A, B) join<A, B>(Task<A> left, Task<B> right) {
     right.start();
     A first = await left;
     B second = await right;
-    return (core.___take(first), core.___take(second));
+    return (std.internal.core.___take(first), std.internal.core.___take(second));
 }
 
 export async void join(Task<void> left, Task<void> right) {
@@ -66,7 +66,7 @@ export async T join<T>(Task<T> left, Task<void> right) {
     right.start();
     T result = await left;
     await right;
-    return core.___take(result);
+    return std.internal.core.___take(result);
 }
 
 export async T join<T>(Task<void> left, Task<T> right) {
@@ -91,7 +91,7 @@ export async void joinAll(Task<void>[] children) {
 
 # Both tasks remain owned by the race until one finishes.
 export async T race<T>(Task<T> first, Task<T> second) {
-    unsafe bool firstWon = await coroutines.___waitEither(first, second);
+    unsafe bool firstWon = await std.internal.coroutines.___waitEither(first, second);
     if firstWon {
         second.cancel();
         return await first;
@@ -102,7 +102,7 @@ export async T race<T>(Task<T> first, Task<T> second) {
 }
 
 export async void race(Task<void> first, Task<void> second) {
-    unsafe bool firstWon = await coroutines.___waitEither(first, second);
+    unsafe bool firstWon = await std.internal.coroutines.___waitEither(first, second);
     if firstWon {
         second.cancel();
         await first;
@@ -116,8 +116,8 @@ export exception EmptyTaskGroup {};
 
 Task<usize> waitAny<T>(const Task<T>[]& children) {
     TaskWatch[] watches;
-    for i in 0..children.length() { unsafe watches.push(coroutines.___watch(children[i])); }
-    return coroutines.___waitAny(core.___take(watches));
+    for i in 0..children.length() { unsafe watches.push(std.internal.coroutines.___watch(children[i])); }
+    return std.internal.coroutines.___waitAny(std.internal.core.___take(watches));
 }
 
 void cancelLosers<T>(Task<T>[]& children, usize winner) {
@@ -151,9 +151,9 @@ export async T withTimeout<T>(Task<T> child, double seconds) throws TaskTimeout 
         child.cancel();
         throw TaskTimeout(seconds);
     } else {
-        var timer = coroutines.___suspend(seconds);
+        var timer = std.internal.coroutines.___suspend(seconds);
         timer.start();
-        unsafe bool completed = await coroutines.___waitEither(child, timer);
+        unsafe bool completed = await std.internal.coroutines.___waitEither(child, timer);
         if completed {
             timer.cancel();
             return await child;
@@ -172,9 +172,9 @@ export async void withTimeout(Task<void> child, double seconds) throws TaskTimeo
         child.cancel();
         throw TaskTimeout(seconds);
     } else {
-        var timer = coroutines.___suspend(seconds);
+        var timer = std.internal.coroutines.___suspend(seconds);
         timer.start();
-        unsafe bool completed = await coroutines.___waitEither(child, timer);
+        unsafe bool completed = await std.internal.coroutines.___waitEither(child, timer);
         if completed {
             timer.cancel();
             await child;
@@ -189,7 +189,7 @@ export async T withTimeoutOr<T>(Task<T> child, double seconds, T fallback) {
     try {
         return await withTimeout(child, seconds);
     } catch (TaskTimeout _timeout) {
-        return core.___take(fallback);
+        return std.internal.core.___take(fallback);
     }
 }
 

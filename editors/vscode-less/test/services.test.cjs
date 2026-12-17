@@ -2,6 +2,7 @@
 const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
 const { Workspace } = require('../src/model.cjs');
 const { Services, position } = require('../src/services.cjs');
@@ -54,7 +55,7 @@ test('indexes actual standard-library generics, overloads and extensions', () =>
   assert.ok(text.symbols.some(s => s.name === 'split' && s.extensionType?.name === 'string' && s.exported));
 });
 test('indexes .lss modules and recognizes callable and multidimensional operators', () => {
-  assert.ok(complete('import std.save; int main() { save.writeS| }').some(item => item.label === 'writeSave'));
+  assert.ok(complete('import std.save as save; int main() { save.writeS| }').some(item => item.label === 'writeSave'));
   const declarations = 'struct P { int x; }; struct F { P operator()(int n) const { return P(n); } P operator[](int x, int y) const { return P(x+y); } }; ';
   for (const expression of ['f(7)', 'f[3, 4]']) {
     const list = complete(declarations + `int main() { F f; ${expression}.| }`);
@@ -72,7 +73,7 @@ test('generic extension method parameters remain independent of the receiver par
   assert.ok(list.some(s => s.label === 'echo' && s.detail.includes('int first') && s.detail.includes('U second')));
 });
 test('member completion and generic substitution', () => {
-  const items = complete('import std.array; int main(){ Array<int> numbers; numbers.| }');
+  const items = complete('import std.array as array; int main(){ Array<int> numbers; numbers.| }');
   assert.ok(items.some(s => s.label === 'push' && s.detail.includes('int value')));
   assert.ok(items.some(s => s.label === 'pop' && s.detail.startsWith('int ')));
   assert.ok(!items.some(s => s.label === 'storage'));
@@ -84,16 +85,16 @@ test('infers string locals and offers extension auto imports plus Array dependen
   assert.match(edit, /import std.text;/); assert.match(edit, /import std.array;/);
 });
 test('read-only class parameters hide mutating methods', () => {
-  const items = complete('import std.array; int read(Array<int> numbers){ numbers.| }');
+  const items = complete('import std.array as array; int read(Array<int> numbers){ numbers.| }');
   assert.ok(items.some(s => s.label === 'size'));
   assert.ok(!items.some(s => s.label === 'push'));
 });
 test('this chains preserve generic receiver type', () => {
-  const items = complete('import std.array; int main(){ Array<int> a; a.push(1).| }');
+  const items = complete('import std.array as array; int main(){ Array<int> a; a.push(1).| }');
   assert.ok(items.some(s => s.label === 'push' && s.detail.includes('int value')));
 });
 test('constructor inference and nested generic indexing', () => {
-  const items = complete('import std.array; import std.unicode; int main(){ var a=new Array<uString>(); a[0].| }');
+  const items = complete('import std.array as array; import std.unicode; int main(){ var a=new Array<uString>(); a[0].| }');
   assert.ok(items.some(s => s.label === 'codePointCount'));
 });
 test('return type follows a matching overload', () => {
@@ -101,9 +102,30 @@ test('return type follows a matching overload', () => {
   assert.ok(items.some(s => s.label === 'length'));
 });
 test('module completion includes exports and overloads, not private helpers', () => {
-  const items = complete('import std.console; int main(){ console.| }');
+  const items = complete('import std.console; int main(){ std.console.| }');
   assert.equal(items.filter(s => s.label === 'writeLine').length, 2);
   assert.ok(!items.some(s => s.label === 'writeUTF8'));
+  assert.ok(complete('import std.console; int main(){ std.| }').some(s => s.label === 'console'));
+  assert.deepEqual(complete('import std.console; int main(){ console.| }'), []);
+});
+test('sibling module qualification uses a leading dot at the point of use', () => {
+  const uri = name => pathToFileURL(path.resolve('less-module-probe', name)).href;
+  workspace.set(uri('input.les'), 'export struct InputController { bool ready; };');
+  const service = new Services(workspace);
+  const suggest = source => {
+    const cursor = source.indexOf('|');
+    const file = workspace.set(uri('main.les'), source.replace('|', ''));
+    return service.completion(file.uri, position(file, cursor));
+  };
+  assert.ok(suggest('import in|').some(item => item.label === 'input'));
+  assert.ok(suggest('import input; int main(){ .input.| }').some(item => item.label === 'InputController'));
+  assert.ok(suggest('import input; int main(){ .input.InputController input; input.| }').some(item => item.label === 'ready'));
+  assert.ok(suggest('import input; int main(){ var input = .input.InputController(); input.| }').some(item => item.label === 'ready'));
+});
+test('a variable named window remains distinct from std.window', () => {
+  const source = 'import std.window; int main(){ Window window(64, 64, "Preview", false); ';
+  assert.ok(complete(source + 'window.| }').some(item => item.label === 'poll'));
+  assert.ok(complete(source + 'std.window.| }').some(item => item.label === 'KEY_ESCAPE'));
 });
 test('import module paths', () => {
   const items = complete('import std.un|'); assert.ok(items.some(s => s.label === 'std.unicode'));
@@ -113,7 +135,7 @@ test('private members inside and outside the owning class', () => {
   assert.ok(complete('class P { private int secret; public void f(){this.|} };').some(s => s.label === 'secret'));
 });
 test('loop elements infer the generic element type', () => {
-  const items = complete('import std.array; class P { int value; }; int main(){Array<P> items; for p in items {p.|}}');
+  const items = complete('import std.array as array; class P { int value; }; int main(){Array<P> items; for p in items {p.|}}');
   assert.ok(items.some(s => s.label === 'value'));
 });
 test('unfinished source still completes and emits delimiter diagnostics', () => {
@@ -142,6 +164,40 @@ test('rename rejects capture and global symbols', () => {
 test('signature help counts nested argument expressions', () => {
   const f = fixture('int sum(int a,int b,int c=0){return 0;} int main(){sum(1, sum(2,3), |);}');
   const help = f.service.signatureHelp(f.uri, f.pos); assert.ok(help); assert.equal(help.activeParameter, 2); assert.match(help.signatures[0].label, /int c = 0/);
+});
+test('member completion survives nested expressions and incomplete conditions', () => {
+  for (const expression of [
+    'consume(screen.|)', 'consume((screen.|))', 'consume((screen).|)',
+    'consume(Window(64, 64, "Preview").|)', 'if (screen.|) {}', 'if screen.| {}',
+    'if ready == screen.| {}', 'if 7 > screen.| {}', 'if ready && (screen.|) {}',
+    'while (screen.|', 'consume(values[screen.|])',
+  ]) {
+    const items = complete('import std.window as window; int main() { Window screen; bool ready=true; int[] values; ' +
+      expression + ' }');
+    assert.ok(items.some(item => item.label === 'isOpen'), expression);
+  }
+});
+test('arguments and conditions prioritize values of the expected type', () => {
+  const declarations = 'void draw(int count, bool visible) {} int main() { int count=7; bool ready=true; ';
+  for (const expression of ['draw(1, |)', 'if (|) {}', 'while (|) {}', 'if | {}']) {
+    const items = complete(declarations + expression + ' }');
+    assert.ok(items.find(item => item.label === 'ready').sortText < items.find(item => item.label === 'count').sortText,
+      expression);
+    assert.ok(items.some(item => item.label === 'true'));
+  }
+  const compare = fixture('void draw(bool first, int second) {} int main() { draw(1 < 2, |); }');
+  assert.equal(compare.service.signatureHelp(compare.uri, compare.pos).activeParameter, 1);
+  const edit = complete('import std.window as window; int main(){ Window screen; if (screen.isO|pen()) {} }')
+    .find(item => item.label === 'isOpen');
+  assert.equal(edit.textEdit.newText, 'isOpen');
+  assert.equal(edit.textEdit.range.end.character - edit.textEdit.range.start.character, 'isOpen'.length);
+});
+test('completion includes lambda parameters and respects loop initializer scope', () => {
+  const lambda = complete('import std.window as window; int main(){ var callback = (Window view) -> { view.| }; }');
+  assert.ok(lambda.some(item => item.label === 'isOpen'));
+  const loop = 'int main(){ for (int index=0, bool ready=true; index < 10 && ready; index++) ';
+  assert.ok(complete(loop + '{ ind| } }').some(item => item.label === 'index'));
+  assert.ok(!complete(loop + '{} ind| }').some(item => item.label === 'index'));
 });
 test('hover, outline, inlay hints and semantic token stream', () => {
   const f = fixture('class P { int x; }; int main(){ var count=7; count|; }');
@@ -190,7 +246,7 @@ test('short async signatures expose a Task and await exposes the payload', () =>
   assert.ok(file.symbols.some(symbol => symbol.name === '__absolute' && symbol.kind === 'function' && symbol.nativeSymbol === 'abs'));
 });
 test('task completion exposes races and shows the checked timeout', () => {
-  const result = complete('import std.task; async int f() { task.| }');
+  const result = complete('import std.task; async int f() { std.task.| }');
   assert.ok(result.some(item => item.label === 'race'));
   assert.ok(result.some(item => item.label === 'withTimeout' && item.detail.includes('throws TaskTimeout')));
 });
@@ -251,8 +307,19 @@ test('alias hover and definitions point to the alias declaration', () => {
   assert.equal(definitions[0].range.start.character,f.file.text.indexOf('Vec2f='));
 });
 test('memory module exports allocation and lifetime operations to completion', () => {
-  const list=complete('import std.memory; int main() { memory.| }');
+  const list=complete('import std.memory; int main() { std.memory.| }');
   for (const name of ['allocate','deallocate','construct','destroy','create','dispose','sizeOf','alignmentOf']) assert.ok(list.some(s=>s.label===name),name);
+});
+
+test('custom annotation and reflection completions use the declaration kind', () => {
+  const source='annotation Label targets(type) { string value; } @Label("sample") class Item {};';
+  assert.ok(complete(source + ' @La|').some(item => item.label === 'Label'));
+  const scoped=complete(source + ' int main(){ Item::| }');
+  for(const name of ['Name','Instances','DerivedTypes','HasAnnotation','GetAnnotation'])
+    assert.ok(scoped.some(item=>item.label===name),name);
+  assert.match(complete('enum ItemKind { Sword } int main(){ ItemKind::| }')
+    .find(item => item.label === 'Name')?.detail ?? '', /string/);
+  assert.ok(!complete('struct Item {} int main(){ Item::| }').some(item => item.label === 'Name'));
 });
 
 test('test blocks retain local scope and newer control keywords are recognized', () => {
@@ -274,14 +341,37 @@ test('game module completion includes transforms, ECS and containers', () => {
   for(const name of ['readAccess','writeAccess']) assert.ok(list.some(item=>item.label===name),name);
   list=complete('import std.time; int main(){ FrameProfiler profiler; profiler.| }');
   for(const name of ['record','stats','reset']) assert.ok(list.some(item=>item.label===name),name);
-  list=complete('import std.window; int main(){ var window=Window(64,64,"test",false); window.| }');
+  list=complete('import std.window as window; int main(){ var window=Window(64,64,"test",false); window.| }');
   for(const name of ['blit','mouseDeltaX','captureMouse','hasFocus']) assert.ok(list.some(item=>item.label===name),name);
 });
 
+test('window completion follows inferred factories and direct initialization in incomplete code', () => {
+  for (const creation of [
+    'Window screen(64, 64, "preview");',
+    'var screen = window.Window(64, 64, "preview");',
+    'var screen = makeWindow();',
+  ]) {
+    const items = complete('import std.window as window; var makeWindow() { return Window(64, 64, "preview"); } ' +
+      `int main() { ${creation} screen.|`);
+    for (const name of ['poll', 'present', 'isOpen', 'close', 'keyPressed'])
+      assert.ok(items.some(item => item.label === name), `${creation} ${name}`);
+    assert.ok(!items.some(item => item.label === 'handle'));
+  }
+});
+
+test('window constructor hints include actual parameter names and defaults', () => {
+  for (const expression of ['Window(64, |', 'window.Window(64, |', 'new Window(64, |', 'Window screen(64, |']) {
+    const f = fixture(`import std.window as window; int main() { ${expression}`);
+    const help = f.service.signatureHelp(f.uri, f.pos);
+    assert.equal(help?.activeParameter, 1, expression);
+    assert.deepEqual(help.signatures[0].parameters.map(param => param.label),
+      ['int width', 'int height', 'string title', 'bool visible = true'], expression);
+  }
+});
 
 test('iteration protocols preserve Less collection element types', () => {
   for (const collection of ['List<Card>', 'Sequence<Card>']) {
-    const list = complete(`import std.list; import std.sequence; struct Card { int points; }; int main(){ ${collection} cards; for card in cards { card.| } }`);
+    const list = complete(`import std.list as list; import std.sequence; struct Card { int points; }; int main(){ ${collection} cards; for card in cards { card.| } }`);
     assert.ok(list.some(item => item.label === 'points'), collection);
   }
 });
@@ -292,16 +382,16 @@ test('internal target adapters do not appear as auto-import suggestions', () => 
 });
 
 test('string transformations distinguish mutable receivers from const borrows', () => {
-  const mutable=complete('import std.text; int main(){string value="abc";value.|}');
+  const mutable=complete('import std.text as text; int main(){string value="abc";value.|}');
   for(const name of ['substring','copy','cut','isUpper','isLower','toUpper','toLower','makeUpper','makeLower'])
     assert.ok(mutable.some(item=>item.label===name),name);
-  for(const source of ['import std.text; int main(){const string value="abc";value.|}',
-                       'import std.text; void inspect(string value){value.|}']) {
+  for(const source of ['import std.text as text; int main(){const string value="abc";value.|}',
+                       'import std.text as text; void inspect(string value){value.|}']) {
     const items=complete(source);
     assert.ok(items.some(item=>item.label==='toUpper'));
     for(const name of ['cut','makeUpper','makeLower']) assert.ok(!items.some(item=>item.label===name),name);
   }
-  const chain=complete('import std.text; int main(){string value="abc";value.cut(1).|}');
+  const chain=complete('import std.text as text; int main(){string value="abc";value.cut(1).|}');
   assert.ok(chain.some(item=>item.label==='makeUpper'));
 });
 

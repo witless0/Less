@@ -48,11 +48,11 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='less alias modules ') as directory:
         folder=Path(directory)
         (folder/'base.les').write_text('export struct Vector2<T> { T x; T y; };')
-        (folder/'aliases.les').write_text('import base; export type Vec2f=Vector2<float>; export type Vec<T>=Vector2<T>; type Hidden=int;')
+        (folder/'aliases.les').write_text('import base as base; export type Vec2f=Vector2<float>; export type Vec<T>=Vector2<T>; type Hidden=int;')
         for name,source,expected in [
             ('selected','import { Vec2f } from aliases; int main() { Vec2f v(3.0f,4.0f); return (v.x+v.y) as int; }',7),
             ('selected_generic','import { Vec } from aliases; int main() { Vec<int> v(3,4); return v.x+v.y; }',7),
-            ('private','import aliases; int main() { Hidden value; return 0; }',"unknown type 'Hidden'"),
+            ('private','import aliases as aliases; int main() { Hidden value; return 0; }',"unknown type 'Hidden'"),
             ('actual_vector','import std.vector; export type Vec2f=Vector2<float>; int main() { Vec2f v(7.0f); return v.x==7.0f && v.y==7.0f ? 7 : 1; }',7),
         ]:
             path=folder/'main.les';path.write_text(source)

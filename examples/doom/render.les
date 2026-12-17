@@ -19,7 +19,7 @@ void doomPlanes(&DoomFrame frame,DoomState state) {
     # the row. One perspective division per row replaces one division per pixel.
     # Continue far enough to cover the ceiling when looking upward as well as
     # the floor when looking downward. Each mirrored row is clipped separately.
-    int end=math.max(DOOM_VIEW_HEIGHT,2*horizon+1) as int;
+    int end=std.math.max(DOOM_VIEW_HEIGHT,2*horizon+1) as int;
     for y in horizon+1..end {
         double distance=0.5*DOOM_PROJECTION/(y-horizon);
         double stepX=distance*(rightX-leftX)/DOOM_WIDTH;
@@ -28,8 +28,8 @@ void doomPlanes(&DoomFrame frame,DoomState state) {
         double shade=0.75/(1+distance*0.15);
         int ceilingY=2*horizon-y;
         for x in 0..DOOM_WIDTH {
-            int tx=(math.floor(wx*32) as int)&31; int ty=(math.floor(wy*32) as int)&31;
-            int cx=math.floor(wx) as int; int cy=math.floor(wy) as int;
+            int tx=(std.math.floor(wx*32) as int)&31; int ty=(std.math.floor(wy*32) as int)&31;
+            int cx=std.math.floor(wx) as int; int cy=std.math.floor(wy) as int;
             u32 floorColor=frame.walls[5*1024+ty*32+tx];
             char cell=state.level.cell(cx,cy);
             if cell=='~' {
@@ -40,7 +40,7 @@ void doomPlanes(&DoomFrame frame,DoomState state) {
             if ceilingY>=0 {
                 u32 ceiling=doomShade(frame.walls[3*1024+ty*32+tx],shade*0.65);
                 if cx%4==1 && cy%3==1 && tx>4 && tx<27 && ty>10 && ty<21 {
-                    ceiling=doomShade(0xD5CBA4,math.min(0.9,shade+0.3));
+                    ceiling=doomShade(0xD5CBA4,std.math.min(0.9,shade+0.3));
                 }
                 frame.put(x,ceilingY,ceiling);
             }
@@ -59,13 +59,13 @@ void doomWalls(&DoomFrame frame,DoomState state) {
         if hit.hit {
             double height=DOOM_PROJECTION/hit.distance;
             double top=frame.horizon-height*0.5;
-            int first=math.max(0,math.floor(top)) as int;
-            int last=math.min(DOOM_VIEW_HEIGHT,math.ceil(top+height)) as int;
+            int first=std.math.max(0,std.math.floor(top)) as int;
+            int last=std.math.min(DOOM_VIEW_HEIGHT,std.math.ceil(top+height)) as int;
             int tx=(hit.u*32) as int;
             double light=1/(1+hit.distance*0.14);
             if hit.side==1 {light*=0.72;}
             for y in first..last {
-                int ty=math.clamp((y-top)*32/height,0,31) as int;
+                int ty=std.math.clamp((y-top)*32/height,0,31) as int;
                 u32 color=frame.walls[hit.material*1024+ty*32+tx];
                 frame.put(x,y,doomShade(color,light));
             }
@@ -83,19 +83,19 @@ void doomDrawSprite(&DoomFrame frame,DoomBillboard sprite) {
     double left=center-width*0.5;
     double bottom=frame.horizon+DOOM_PROJECTION*(0.5-sprite.elevation)/sprite.depth;
     double top=bottom-height;
-    int x0=math.max(0,math.floor(left)) as int;
-    int x1=math.min(DOOM_WIDTH,math.ceil(left+width)) as int;
-    int y0=math.max(0,math.floor(top)) as int;
-    int y1=math.min(DOOM_VIEW_HEIGHT,math.ceil(bottom)) as int;
+    int x0=std.math.max(0,std.math.floor(left)) as int;
+    int x1=std.math.min(DOOM_WIDTH,std.math.ceil(left+width)) as int;
+    int y0=std.math.max(0,std.math.floor(top)) as int;
+    int y1=std.math.min(DOOM_VIEW_HEIGHT,std.math.ceil(bottom)) as int;
     int texture=((sprite.kind-1)*2+sprite.animation)*DOOM_SPRITE_PIXELS;
-    double light=sprite.kind==8?1:math.min(1,1.15/(1+sprite.depth*0.1));
+    double light=sprite.kind==8?1:std.math.min(1,1.15/(1+sprite.depth*0.1));
     for x in x0..x1 {
         # Sprites are painted back-to-front, but still test each screen column
         # against wall depth. Transparent texels leave previously drawn pixels intact.
         if sprite.depth<frame.depth[x] {
-            int tx=math.clamp((x-left)*32/width,0,31) as int;
+            int tx=std.math.clamp((x-left)*32/width,0,31) as int;
             for y in y0..y1 {
-                int ty=math.clamp((y-top)*48/height,0,47) as int;
+                int ty=std.math.clamp((y-top)*48/height,0,47) as int;
                 u32 color=frame.sprites[texture+ty*32+tx];
                 if color!=0 {
                     if sprite.hurt {color=doomRGB(220,((color>>8)&255) as int/3,(color&255) as int/3);}
@@ -110,8 +110,8 @@ void doomSprites(&DoomFrame frame,DoomState state,double alpha) {
     frame.billboards.clear();
     for i in 0..state.enemies.length() {
         DoomBillboard sprite;
-        sprite.x=math.lerp(state.enemies[i].previousX,state.enemies[i].x,alpha);
-        sprite.y=math.lerp(state.enemies[i].previousY,state.enemies[i].y,alpha);
+        sprite.x=std.math.lerp(state.enemies[i].previousX,state.enemies[i].x,alpha);
+        sprite.y=std.math.lerp(state.enemies[i].previousY,state.enemies[i].y,alpha);
         sprite.kind=state.enemies[i].health<=0?9:state.enemies[i].kind;
         sprite.width=sprite.kind==9?0.65:state.enemies[i].kind==3?0.65:0.52;
         sprite.height=sprite.kind==9?0.18:state.enemies[i].kind==3?1.0:0.87;
@@ -131,8 +131,8 @@ void doomSprites(&DoomFrame frame,DoomState state,double alpha) {
     for i in 0..state.projectiles.length() {
         if state.projectiles[i].active {
             DoomBillboard sprite;
-            sprite.x=math.lerp(state.projectiles[i].previousX,state.projectiles[i].x,alpha);
-            sprite.y=math.lerp(state.projectiles[i].previousY,state.projectiles[i].y,alpha);
+            sprite.x=std.math.lerp(state.projectiles[i].previousX,state.projectiles[i].x,alpha);
+            sprite.y=std.math.lerp(state.projectiles[i].previousY,state.projectiles[i].y,alpha);
             sprite.width=0.3; sprite.height=0.4; sprite.elevation=0.2;
             sprite.kind=8; sprite.animation=(state.elapsed*12 as int)%2; sprite.hurt=false;
             frame.billboards.push(sprite);
@@ -152,10 +152,10 @@ void doomSprites(&DoomFrame frame,DoomState state,double alpha) {
 }
 
 void doomWeapon(&DoomFrame frame,DoomState state) {
-    int sway=(math.sin(state.player.walk)*2) as int;
+    int sway=(std.math.sin(state.player.walk)*2) as int;
     int recoil=(state.player.muzzle/0.12*7) as int;
     int center=160+sway; int base=156-recoil;
-    int pump=(math.sin((1-state.player.fireCooldown/0.6)*math.pi)*7) as int;
+    int pump=(std.math.sin((1-state.player.fireCooldown/0.6)*std.math.pi)*7) as int;
     # All weapon art uses the same framebuffer primitives as the HUD. The dark
     # outline is drawn first, then bevels, receiver, barrel, grip, and hands.
     frame.rect(center-40,base-13,80,27,0x171A14);
@@ -212,13 +212,13 @@ void doomMap(&DoomFrame frame,DoomState state) {
 }
 
 export void doomRender(&DoomFrame frame,DoomState state,double alpha,bool map,bool paused,double fps) {
-    frame.cameraX=math.lerp(state.player.previousX,state.player.x,alpha);
-    frame.cameraY=math.lerp(state.player.previousY,state.player.y,alpha);
+    frame.cameraX=std.math.lerp(state.player.previousX,state.player.x,alpha);
+    frame.cameraY=std.math.lerp(state.player.previousY,state.player.y,alpha);
     double turn=state.player.angle-state.player.previousAngle;
-    if turn>math.pi {turn-=math.tau;}else if turn< -math.pi {turn+=math.tau;}
+    if turn>std.math.pi {turn-=std.math.tau;}else if turn< -std.math.pi {turn+=std.math.tau;}
     double angle=state.player.previousAngle+turn*alpha;
-    frame.directionX=math.cos(angle);frame.directionY=math.sin(angle);
-    frame.horizon=84+(state.player.pitch*32+math.sin(state.player.walk)*0.7 as int);
+    frame.directionX=std.math.cos(angle);frame.directionY=std.math.sin(angle);
+    frame.horizon=84+(state.player.pitch*32+std.math.sin(state.player.walk)*0.7 as int);
     doomPlanes(frame,state);doomWalls(frame,state);doomSprites(frame,state,alpha);
     frame.rect(158,83,5,1,0xC7C6AB);frame.rect(160,81,1,5,0xC7C6AB);
     doomWeapon(frame,state);
@@ -227,7 +227,7 @@ export void doomRender(&DoomFrame frame,DoomState state,double alpha,bool map,bo
         # of the normal render path. The HUD stays readable because it is drawn later.
         int intensity=(state.player.damageFlash/0.35*55) as int;
         for i in 0..DOOM_WIDTH*DOOM_VIEW_HEIGHT {
-            u32 c=frame.pixels[i];int red=math.min(255,((c>>16)&255)+intensity) as int;
+            u32 c=frame.pixels[i];int red=std.math.min(255,((c>>16)&255)+intensity) as int;
             frame.pixels[i]=doomRGB(red,((c>>8)&255) as int,(c&255) as int);
         }
     }

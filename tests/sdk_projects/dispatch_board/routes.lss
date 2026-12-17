@@ -1,0 +1,13 @@
+export exception RouteUnavailable { int number; };
+
+export struct Route<T> {
+    T payload;
+    int number;
+};
+
+export T payloadOf<T>(Route<T> route) { return route.payload; }
+
+export Route<string> assignRoute(int number) throws RouteUnavailable {
+    if number < 1 { throw RouteUnavailable(number); }
+    return Route<string>("courier", number);
+}

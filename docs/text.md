@@ -3,9 +3,9 @@
 Import the modules needed by the examples.
 
 ```less
-import std.text;
+import std.text as text;
 import std.array;   # Array<string> and Array<uString> for split results
-import std.unicode; # Required for uString.
+import std.unicode as unicode; # Required for uString.
 ```
 
 `std.text` provides free functions and read-only extension methods for `string`. Both forms have the same behavior.
@@ -130,8 +130,8 @@ int? result = input.trim().parseInt(); # 42
 The following example parses console input.
 
 ```less
-import std.text;
-import std.console;
+import std.text as text;
+import std.console as console;
 
 int main() {
     int? number = console.read().parseInt();

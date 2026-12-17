@@ -7,7 +7,7 @@ struct LinkedListCursor<T> {
     LinkedListNode<T>* current=null;LinkedListNode<T>* previous=null;
     bool hasNext() const{return current!=null;}
     const &T next(){
-        if current==null{core.___panic("list cursor exhausted");}
+        if current==null{std.internal.core.___panic("list cursor exhausted");}
         previous=current;current=unsafe (*current).next;unsafe return (*previous).value;
     }
 };
@@ -16,7 +16,7 @@ export class List<T> {
     private LinkedListNode<T>* tail=null;
     private usize count=0;
     private LinkedListNode<T>* nodeAt(usize index) const {
-        if index>=count {core.___panic("list index out of bounds");}
+        if index>=count {std.internal.core.___panic("list index out of bounds");}
         LinkedListNode<T>* node=head;
         if index<count/2 {usize i=0;while i<index {node=unsafe (*node).next;i+=1;}}
         else {node=tail;usize i=count-1;while i>index {node=unsafe (*node).previous;i-=1;}}
@@ -24,19 +24,19 @@ export class List<T> {
     }
     List() {}
     # The copy constructor rebuilds links; raw node pointers must never be shared.
-    List(const &List<T> source) {for value in source{pushBack(memory.copy(value));}}
+    List(const &List<T> source) {for value in source{pushBack(std.memory.copy(value));}}
     ~List() {clear();}
     usize size() const {return count;}
     bool empty() const {return count==0;}
     LinkedListCursor<T> iterate() const{return LinkedListCursor<T>(head,null);}
     void insert(usize index,T value) {
-        if index>count {core.___panic("list insertion index out of bounds");}
+        if index>count {std.internal.core.___panic("list insertion index out of bounds");}
         LinkedListNode<T>* after=index==count?null:nodeAt(index);
         LinkedListNode<T>* before=after==null?tail:unsafe (*after).previous;
-        LinkedListNode<T>* node=unsafe memory.allocate<LinkedListNode<T>>();
-        if node==null {core.___panic("list allocation failed");}
+        LinkedListNode<T>* node=unsafe std.memory.allocate<LinkedListNode<T>>();
+        if node==null {std.internal.core.___panic("list allocation failed");}
         unsafe {
-            memory.construct<LinkedListNode<T>>(node,value,before,after);
+            std.memory.construct<LinkedListNode<T>>(node,value,before,after);
             if before!=null {(*before).next=node;}else {head=node;}
             if after!=null {(*after).previous=node;}else {tail=node;}
         }
@@ -50,16 +50,16 @@ export class List<T> {
         LinkedListNode<T>* node=nodeAt(index);
         unsafe {
             LinkedListNode<T>* before=(*node).previous;LinkedListNode<T>* after=(*node).next;
-            T result=core.___take((*node).value);
+            T result=std.internal.core.___take((*node).value);
             if before!=null {(*before).next=after;}else {head=after;}
             if after!=null {(*after).previous=before;}else {tail=before;}
-            count-=1;memory.dispose(node);return core.___take(result);
+            count-=1;std.memory.dispose(node);return std.internal.core.___take(result);
         }
     }
     T popFront() {return removeAt(0);}
-    T popBack() {if count==0 {core.___panic("pop of empty list");}return removeAt(count-1);}
+    T popBack() {if count==0 {std.internal.core.___panic("pop of empty list");}return removeAt(count-1);}
     void clear() {
-        while head!=null {LinkedListNode<T>* node=head;head=unsafe (*node).next;unsafe memory.dispose(node);}
+        while head!=null {LinkedListNode<T>* node=head;head=unsafe (*node).next;unsafe std.memory.dispose(node);}
         tail=null;count=0;
     }
 };

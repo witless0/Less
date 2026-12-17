@@ -33,7 +33,7 @@ export struct Entity {
 export class World {
     private usize slot=0;private u64 identity=0;
     World(){
-        identity=core.___identity();slot=registries.size();
+        identity=std.internal.core.___identity();slot=registries.size();
         for i in 0..registries.size(){if registries[i].identity==0{slot=i;break;}}
         if slot==registries.size(){registries.push(EcsRegistry());}registries[slot].identity=identity;
     }
@@ -42,7 +42,7 @@ export class World {
     Entity create(){
         u32 index=0;
         if registries[slot].free.size()==0{
-            if registries[slot].active.size()>=(0xFFFFFFFF as usize){core.___panic("entity capacity exceeded");}
+            if registries[slot].active.size()>=(0xFFFFFFFF as usize){std.internal.core.___panic("entity capacity exceeded");}
             index=registries[slot].active.size() as u32;registries[slot].active.push(false);registries[slot].generation.push(1);
         }else{index=registries[slot].free.takeLast();}
         registries[slot].active[index]=true;registries[slot].count+=1;
@@ -163,13 +163,13 @@ export SystemBatch[] planSystems(const SystemSpec[]& systems) throws SystemPlanE
             throw describeCycle(systems, dependencies, complete);
         }
         for i in batch { complete[i] = true; remaining -= 1; }
-        plan.push(SystemBatch(core.___take(batch)));
+        plan.push(SystemBatch(std.internal.core.___take(batch)));
     }
     return plan;
 }
 
 export class ComponentStore<T> extends EcsObserver {
-    private u64 accessIdentity=core.___identity();
+    private u64 accessIdentity=std.internal.core.___identity();
     private Entity[] ids;private T[] data;
     private [(u64, u64):usize] positions;
     private usize locate(Entity entity) const {
@@ -207,9 +207,9 @@ export class ComponentStore<T> extends EcsObserver {
         }else{data[i]=value;}return true;
     }
     bool contains(Entity entity) const{return entity.alive() && locate(entity)<ids.size();}
-    &T get(Entity entity){if !contains(entity){core.___panic("missing component or stale entity");}return data[locate(entity)];}
+    &T get(Entity entity){if !contains(entity){std.internal.core.___panic("missing component or stale entity");}return data[locate(entity)];}
     const T& get(Entity entity) const {
-        if !contains(entity) { core.___panic("missing component or stale entity"); }
+        if !contains(entity) { std.internal.core.___panic("missing component or stale entity"); }
         return data[locate(entity)];
     }
     bool remove(Entity entity){usize i=locate(entity);if i==ids.size(){return false;}eraseAt(i);return true;}
@@ -224,14 +224,14 @@ export class ComponentStore<T> extends EcsObserver {
     void each<F>(F callback){
         # Snapshot identities and clone each payload before calling user code.
         Entity[] snapshot=ids;
-        for i in 0..snapshot.size(){if contains(snapshot[i]){T value=memory.copy(data[locate(snapshot[i])]);callback(snapshot[i],value);}}
+        for i in 0..snapshot.size(){if contains(snapshot[i]){T value=std.memory.copy(data[locate(snapshot[i])]);callback(snapshot[i],value);}}
     }
     void eachJoined<U, F>(ComponentStore<U> other, F callback) const {
         Entity[] snapshot = ids;
         for entity in snapshot {
             if contains(entity) && other.contains(entity) {
-                T left = memory.copy(get(entity));
-                U right = memory.copy(other.get(entity));
+                T left = std.memory.copy(get(entity));
+                U right = std.memory.copy(other.get(entity));
                 callback(entity, left, right);
             }
         }

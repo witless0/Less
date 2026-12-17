@@ -23,7 +23,7 @@ export Response post(string url,string body,int timeoutMillis=15000,usize maxByt
 export async Response getAsync(new string url,int timeoutMillis=15000,usize maxBytes=16777216){
     # The runtime primitive starts a worker with an owning closure. HTTP policy,
     # bounded reads and result construction remain in the Less request() above.
-    var worker=core.___background<Response>([new url,new timeoutMillis,new maxBytes]()->request("GET",url,"",timeoutMillis,maxBytes));
-    while !worker.___ready(){await task.delay(0.001);}
+    var worker=std.internal.core.___background<Response>([new url,new timeoutMillis,new maxBytes]()->request("GET",url,"",timeoutMillis,maxBytes));
+    while !worker.___ready(){await std.task.delay(0.001);}
     return worker.___get();
 }

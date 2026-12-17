@@ -1,5 +1,21 @@
 # Changes
 
+## 0.4.4
+
+Complete full module qualifiers and leading-dot sibling qualifiers. Keep unqualified exports and explicit import aliases available in completion.
+
+## 0.4.3
+
+Complete members inside nested calls, conditions, and indexes. Rank suggestions using known argument and condition types. Include lambda parameters and loop variables in their scopes. Replace the full identifier when completing in the middle of a name.
+
+## 0.4.2
+
+Show constructor parameter hints for record calls, direct initialization, and `new`. Member completion can follow an inferred factory return while the file is incomplete. Watch for changes to `.lss` modules.
+
+## 0.4.1
+
+Compiler diagnostics link to the candidate declarations for ambiguous calls and to the owner and borrow for storage conflicts. Added reflection and annotation completions and updated the bundled standard library.
+
 ## 0.4.0
 
 Added string copy/substring, mutable cut and casing extensions with Unicode 17.0 tables. Read-only receivers exclude mutating methods from completion.

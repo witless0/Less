@@ -171,6 +171,106 @@ D Emitter::typeRecord(const Type &t) const {
                     return d;
     return typeDecl(t.name);
 }
+bool Emitter::fieldNeedsInitialization(D field) const {
+    if (field->kind != Decl::Variable || field->has("static") ||
+        field->initializer || !field->constructorArgs.empty())
+        return false;
+    auto type = field->type;
+    if (type.reference || type.pointer)
+        return false;
+    for (const auto &extent : type.arrays)
+        if (extent.empty() || extent == ".." || extent == "0")
+            return false;
+    if (type.nullable)
+        return false;
+    const auto record = typeRecord(type);
+    if (!record)
+        return false;
+    bool hasConstructor = false;
+    for (const auto &member : record->members)
+        if (member->kind == Decl::Constructor) {
+            hasConstructor = true;
+            if (std::all_of(member->params.begin(), member->params.end(),
+                            [](D parameter) { return bool(parameter->initializer); }))
+                return false;
+        }
+    return hasConstructor;
+}
+D Emitter::baseClass(D derived) const {
+    if (!derived || derived->base.empty())
+        return {};
+    auto enclosing = derived->owner;
+    while (!enclosing.empty()) {
+        if (auto sibling = types.find(enclosing + "::" + derived->base); sibling != types.end())
+            return sibling->second;
+        auto outer = types.find(enclosing);
+        if (outer == types.end())
+            break;
+        enclosing = outer->second->owner;
+    }
+    if (ambiguousRecords.contains(derived->base))
+        for (const auto &module : modules)
+            if (module.path == derived->loc.file)
+                return recordInModule(derived->base, module.name);
+    if (auto base = types.find(derived->base); base != types.end())
+        return base->second;
+    return typeDecl(derived->base);
+}
+int Emitter::classBaseDistance(const Type &actual, const Type &target) const {
+    auto from = expandAlias(actual), to = expandAlias(target);
+    if (!classType(from) || !classType(to) || !to.args.empty())
+        return -1;
+    auto destination = typeRecord(to);
+    std::set<const Decl *> seen;
+    auto derived = typeRecord(from);
+    seen.insert(derived.get());
+    int distance = 1;
+    for (auto base = baseClass(derived); base && seen.insert(base.get()).second;
+         base = baseClass(base), ++distance)
+        if (base == destination)
+            return distance;
+    return -1;
+}
+D Emitter::moduleImport(const std::string &qualifier) const {
+    if (qualifier.empty())
+        return {};
+    for (const auto &module : modules)
+        if (module.name == currentModule)
+            for (auto d : module.declarations)
+                if (d->kind == Decl::Import && d->importQualifier == qualifier)
+                    return d;
+    return {};
+}
+D Emitter::moduleImport(E e) {
+    const auto path = [&](auto &&self, E part) -> std::string {
+        if (part->kind == Expr::Name && part->typeArgs.empty() && !symbol(part->text))
+            return part->text;
+        if (part->kind == Expr::Member && !part->flag && !part->scopeAccess && part->typeArgs.empty()) {
+            auto prefix = self(self, part->children[0]);
+            if (!prefix.empty())
+                return prefix + "." + part->text;
+        }
+        return {};
+    };
+    return moduleImport(path(path, e));
+}
+D Emitter::moduleExport(D import, const std::string &name) const {
+    if (!import || (!import->importedNames.empty() &&
+                    std::find(import->importedNames.begin(), import->importedNames.end(), name) ==
+                    import->importedNames.end()))
+        return {};
+    for (const auto &module : modules)
+        if (module.name == import->name)
+            for (auto d : module.declarations) {
+                if (d->name == name && d->exported)
+                    return d;
+                if (d->kind == Decl::Extern)
+                    for (auto function : d->members)
+                        if (function->name == name && function->exported)
+                            return function;
+            }
+    return {};
+}
 D Emitter::typeQualifier(E e) {
     if (e->kind == Expr::Name) {
         if (symbol(e->text))
@@ -193,6 +293,9 @@ std::string Emitter::typeKey(D d) const {
 bool Emitter::classType(const Type &t) const {
     auto d = typeRecord(t);
     return t.arrays.empty() && !t.pointer && d && d->kind == Decl::Class && !d->has("static");
+}
+bool Emitter::nullableClassBorrow(const Type &t) const {
+    return t.nullable && t.reference && !t.ownerReference && classType(t);
 }
 Type Emitter::parameterType(D parameter) const {
     auto t = parameter->type;
@@ -259,6 +362,10 @@ std::string Emitter::taskCppType(const std::string &payload) {
     return "less_game::task::ls_Task<" + payload + ">";
 }
 std::string Emitter::cppType(Type t, bool object) {
+    if (nullableClassBorrow(t)) {
+        t.reference = t.nullable = false;
+        return "less_rt::NullableRef<" + cppType(t, true) + ">";
+    }
     if (t.name == "function" || t.name == "unknown" || t.name == "range")
         return "auto";
     static const std::map<std::string, std::string> primitive = {{"void", "void"},
@@ -330,6 +437,8 @@ std::string Emitter::cppType(Type t, bool object) {
             (!t.reference || t.ownerReference || !t.arrays.empty()))
             base = "less_rt::Owner<" + base + ">";
     }
+    if (t.name == "InstanceHandle" && t.args.size() == 1)
+        base = "less_rt::InstanceHandle<" + cppType(t.args[0], true) + ">";
     if (t.name == "Task" && t.args.size() == 1 && t.taskErrors.empty())
         base = taskCppType(cppType(t.args[0]));
     if (t.name == "Task" && !t.taskErrors.empty()) {
@@ -350,10 +459,6 @@ std::string Emitter::cppType(Type t, bool object) {
             base = std::string("less_rt::Slice<") + (t.constant ? "const " : "") + base + ">";
         else {
             std::string n = dim;
-            n.erase(std::remove(n.begin(), n.end(), '_'), n.end());
-            if (!n.starts_with("0x") && !n.starts_with("0b"))
-                while (n.size() > 1 && n.front() == '0')
-                    n.erase(n.begin());
             base = "less_rt::Array<" + base + ", " + n + ">";
         }
     }
@@ -643,38 +748,165 @@ static std::string rootName(E e) {
         return rootName(e->children[0]);
     return {};
 }
-void Emitter::checkStorageMutation(E receiver, Location loc) {
-    auto canonical = [&](std::string name) {
-        std::set<std::string> seen;
-        while (seen.insert(name).second) {
-            auto s = symbol(name);
-            if (!s || s->origin.empty())
-                break;
-            name = s->origin;
+std::set<std::string> Emitter::storageRoots(E value, const LocalBorrowOrigins *locals) {
+    if (!value)
+        return {};
+    if (value->kind == Expr::Name) {
+        if (locals) {
+            const auto local = locals->find(value->resolved.get());
+            if (local != locals->end())
+                return local->second;
         }
-        return name;
+        if (auto binding = symbol(value->text); binding && !binding->borrowSources.empty())
+            return binding->borrowSources;
+        return {value->text};
+    }
+    std::set<std::string> roots;
+    const auto add = [&](E expression) {
+        auto sources = storageRoots(expression, locals);
+        roots.insert(sources.begin(), sources.end());
     };
-    const auto receiverName = rootName(receiver);
-    const auto root = canonical(receiverName);
-    if (root.empty())
-        return;
-    for (const auto &scope : scopes)
-        for (const auto &[name, ref] : scope) {
-            if (ref.origin.empty() || canonical(ref.origin) != root ||
-                symbol(receiverName) == &ref)
-                continue;
-            // A reference to the container object survives storage relocation.
-            if (ref.type.reference && !ref.type.ownerReference && !ref.borrowed) {
-                auto viewType = ref.type;
-                auto container = symbol(root) ? symbol(root)->type : infer(receiver);
-                viewType.reference = viewType.constant = false;
-                container.reference = container.constant = false;
-                if (cppType(viewType, true) == cppType(container, true))
-                    continue;
+    if (value->kind == Expr::Conditional) {
+        add(value->children[1]);
+        add(value->children[2]);
+    } else if (value->kind == Expr::Binary && value->text == "??") {
+        add(value->children[0]);
+        add(value->children[1]);
+    } else if (value->kind == Expr::Call ||
+               (value->resolved && value->resolved->kind == Decl::Operator)) {
+        if (auto function = borrowDeclaration(value->resolved);
+            function && !function->borrowedParameters.empty()) {
+            for (int parameter : function->borrowedParameters)
+                add(borrowArgument(value, parameter));
+        } else if (!value->children.empty() && value->children[0]->kind == Expr::Member)
+            add(value->children[0]->children[0]);
+    } else if (value->kind == Expr::Member || value->kind == Expr::Slice || value->kind == Expr::Index ||
+               value->kind == Expr::Unary || value->kind == Expr::Cast)
+        add(value->children[0]);
+    return roots;
+}
+void Emitter::mergePossibleBorrowAssignments(S region) {
+    // A loop entry can observe a view rebound on a previous iteration.
+    LocalBorrowOrigins locals;
+    std::vector<std::pair<std::set<std::string> *, E>> assignments;
+    const auto visitExpression = [&](auto &&self, E expression) -> void {
+        if (!expression)
+            return;
+        if (expression->kind == Expr::Binary && expression->text == "=") {
+            const auto &lhs = expression->children[0];
+            if (lhs->kind == Expr::Name && lhs->resolved) {
+                auto local = locals.find(lhs->resolved.get());
+                if (local != locals.end())
+                    assignments.emplace_back(&local->second, expression->children[1]);
+                else if (auto binding = symbol(lhs->text); binding && binding->declaration == lhs->resolved &&
+                         (nullableClassBorrow(binding->type) ||
+                          (!binding->type.reference && std::find(binding->type.arrays.begin(),
+                                binding->type.arrays.end(), "..") != binding->type.arrays.end())))
+                    assignments.emplace_back(&binding->borrowSources, expression->children[1]);
             }
-            throw Diagnostic(loc, "cannot resize or replace storage of '" + root + "' while borrowed by '" +
-                                      name + "'");
         }
+        for (auto argument : expression->children)
+            self(self, argument);
+    };
+    const auto visitStatement = [&](auto &&self, S statement) -> void {
+        if (!statement)
+            return;
+        if (statement->kind == Statement::Variable && statement->declaration) {
+            const auto &declaration = statement->declaration;
+            auto &origins = locals[declaration.get()];
+            if (declaration->initializer) {
+                assignments.emplace_back(&origins, declaration->initializer);
+                visitExpression(visitExpression, declaration->initializer);
+            }
+        }
+        for (auto expression : statement->expressions)
+            visitExpression(visitExpression, expression);
+        for (auto child : statement->children)
+            self(self, child);
+    };
+    for (auto child : region->children)
+        if (region->kind != Statement::For || child != region->children[0])
+            visitStatement(visitStatement, child);
+    if (region->kind != Statement::ForEach)
+        for (auto expression : region->expressions)
+            visitExpression(visitExpression, expression);
+    bool changed;
+    do {
+        changed = false;
+        for (const auto &[origins, source] : assignments)
+            for (const auto &root : storageRoots(source, &locals))
+                changed |= origins->insert(root).second;
+    } while (changed);
+}
+bool Emitter::temporaryNullableBorrow(E value) {
+    if (!value)
+        return false;
+    if (value->kind == Expr::Conditional)
+        return temporaryNullableBorrow(value->children[1]) || temporaryNullableBorrow(value->children[2]);
+    if (value->kind == Expr::Cast && !value->resolved)
+        return temporaryNullableBorrow(value->children[0]);
+    if (value->kind == Expr::Member || value->kind == Expr::Index)
+        return temporaryNullableBorrow(value->children[0]);
+    const auto type = infer(value);
+    return classType(type) && !type.reference && value->kind != Expr::Name;
+}
+bool Emitter::borrowMayBeUsed(const Symbol &view) const {
+    if (!view.local || !view.declaration)
+        return true;
+    for (auto frame = borrowUses.rbegin(); frame != borrowUses.rend(); ++frame)
+        if (frame->locals.contains(view.declaration.get()))
+            return frame->remaining.contains(view.declaration.get()) ||
+                   frame->pinned.contains(view.declaration.get()) ||
+                   frame->capturedNames.contains(view.declaration->name);
+    return true;
+}
+bool directSelfReference(const D &field) {
+    return field->type.reference && !field->type.pointer &&
+           !field->type.nullable && field->type.arrays.empty() && field->initializer &&
+           field->initializer->kind == Expr::Name && field->initializer->text == "this";
+}
+void Emitter::checkBorrowedOwner(const std::string &root, Location loc, const std::string &operation) {
+    for (const auto &scope : scopes)
+        for (const auto &[name, view] : scope)
+            if (name != root && (view.borrowSources.contains(root) || view.origin == root) &&
+                borrowMayBeUsed(view)) {
+                std::vector<DiagnosticNote> notes;
+                if (auto owner = symbol(root); owner && owner->declaration)
+                    notes.push_back({owner->declaration->nameLoc, "Owner '" + root + "' is declared here"});
+                if (!view.borrowLocation.file.empty())
+                    notes.push_back({view.borrowLocation, "Borrow '" + name + "' originates here"});
+                throw Diagnostic(loc, "cannot " + operation + " '" + root + "' while borrowed by '" +
+                                          name + "'", "S_BORROW_CONFLICT", std::move(notes));
+            }
+}
+void Emitter::checkStorageMutation(E receiver, Location loc) {
+    const auto receiverName = rootName(receiver);
+    for (const auto &root : storageRoots(receiver))
+        for (const auto &scope : scopes)
+            for (const auto &[name, ref] : scope) {
+                if (!(ref.borrowSources.contains(root) || ref.origin == root) ||
+                    symbol(receiverName) == &ref || !borrowMayBeUsed(ref))
+                    continue;
+                auto owner = symbol(root);
+                // A reference to the container object survives storage relocation.
+                if (ref.type.reference && !ref.type.ownerReference && !ref.borrowed) {
+                    auto viewType = ref.type;
+                    auto container = owner ? owner->type : infer(receiver);
+                    viewType.reference = viewType.constant = viewType.nullable = false;
+                    container.reference = container.constant = container.nullable = false;
+                    if (cppType(viewType, true) == cppType(container, true) ||
+                        classBaseDistance(container, viewType) > 0)
+                        continue;
+                }
+                std::vector<DiagnosticNote> notes;
+                if (owner && owner->declaration)
+                    notes.push_back({owner->declaration->nameLoc, "Owner '" + root + "' is declared here"});
+                if (!ref.borrowLocation.file.empty())
+                    notes.push_back({ref.borrowLocation, "Borrow '" + name + "' originates here"});
+                throw Diagnostic(loc, "cannot resize or replace storage of '" + root +
+                                          "' while borrowed by '" + name + "'",
+                                 "S_BORROW_CONFLICT", std::move(notes));
+            }
 }
 bool Emitter::temporaryThisBorrow(E e) {
     if (!e)
@@ -682,7 +914,8 @@ bool Emitter::temporaryThisBorrow(E e) {
     if (e->kind == Expr::Conditional)
         return temporaryThisBorrow(e->children[1]) || temporaryThisBorrow(e->children[2]);
     std::function<bool(E)> temporary = [&](E value) {
-        if (!value || value->kind == Expr::Name)
+        if (!value || value->kind == Expr::Name ||
+            (value->kind == Expr::Literal && value->text == "null"))
             return false;
         if (value->kind == Expr::New)
             return true;
@@ -774,10 +1007,8 @@ void Emitter::checkEscapes(E e, Location loc) {
     auto s = symbol(root);
     if (s && s->origin == "__closure")
         throw Diagnostic(loc, "a reference-capturing lambda cannot escape its scope");
-    // For a named slice, the graph checks the current binding rather than
-    // relying on the initializer's potentially stale lexical origin.
-    if (e->checkedReturnProvenance && e->kind == Expr::Name &&
-        std::find(t.arrays.begin(), t.arrays.end(), "..") != t.arrays.end())
+    // The graph checks the binding at the return and can account for multiple owners.
+    if (e->checkedReturnProvenance)
         return;
     if (s && s->type.reference && !s->origin.empty())
         s = symbol(s->origin);
@@ -794,6 +1025,15 @@ std::string Emitter::consume(E e, const Type &target) {
 
     if (e && e->kind == Expr::InitializerList)
         return initializerList(e, target);
+    if (nullableClassBorrow(target)) {
+        const auto source = infer(e);
+        auto value = expression(e);
+        if (source.nullable && !nullableClassBorrow(source))
+            return "less_rt::borrow_optional<" + cppType(target) + ">(" + value + ")";
+        if (classType(source) && !source.nullable && (!source.reference || source.ownerReference))
+            value = "less_rt::deref(" + value + ")";
+        return cppType(target) + "(" + value + ")";
+    }
     if (e && e->kind == Expr::Tuple && target.name != "tuple" && target.name != "var") {
         auto object = target;
         object.reference = object.constant = false;
@@ -812,6 +1052,8 @@ std::string Emitter::consume(E e, const Type &target) {
             r = "less_rt::deref(" + r + ")";
         return r;
     }
+    if (e && classBaseDistance(infer(e), target) > 0)
+        return cppType(target) + "(" + expression(e, true) + ")";
     if (e && e->kind == Expr::Name) {
         auto source = symbol(e->text);
         const auto owner = typeDecl(currentClass);
@@ -891,7 +1133,7 @@ std::string Emitter::initializerList(E e, Type target) {
     return cppType(target) + "{" + storage + "}";
 }
 std::vector<std::string> Emitter::constructorArguments(Type target, const std::vector<E> &arguments) {
-    auto owner = typeDecl(target.name);
+    auto owner = typeRecord(target);
     std::vector<D> constructors, fields;
     if (owner)
         for (auto d : owner->members) {
@@ -949,6 +1191,10 @@ std::string Emitter::constructorArgument(E e) {
 std::string Emitter::expression(E e, bool move) {
     if (!e)
         return {};
+    if (auto import = moduleImport(e))
+        for (std::size_t index = 0; index < modules.size(); ++index)
+            if (modules[index].name == import->name)
+                return "__lr_module_" + std::to_string(index);
     switch (e->kind) {
     case Expr::Name: {
         if (e->text == "this")
@@ -978,11 +1224,7 @@ std::string Emitter::expression(E e, bool move) {
                 throw Diagnostic(e->loc, "cannot move a static variable; clone it to obtain an owned value");
             if (s->type.constant || s->parameter)
                 throw Diagnostic(e->loc, "cannot move an immutable or borrowed value");
-            for (auto &scope : scopes)
-                for (auto &[n, ref] : scope)
-                    if (ref.origin == e->text)
-                        throw Diagnostic(e->loc,
-                                         "cannot move '" + e->text + "' while borrowed by '" + n + "'");
+            checkBorrowedOwner(e->text, e->loc, "move");
             s->moved = true;
             out = "std::move(" + out + ")";
         }
@@ -1106,9 +1348,11 @@ std::string Emitter::expression(E e, bool move) {
         pending.clear();
         auto savedNonnull = nonnull;
         auto before = scopes;
+        auto result = infer(e);
+        const bool nullableBorrow = nullableClassBorrow(result);
         auto yesRefined = nonnullOn(e->children[0], true);
         nonnull.insert(yesRefined.begin(), yesRefined.end());
-        auto yes = expression(e->children[1], move);
+        auto yes = nullableBorrow ? consume(e->children[1], result) : expression(e->children[1], move);
         auto yesPending = std::move(pending);
         pending.clear();
         auto yesScopes = scopes;
@@ -1117,7 +1361,7 @@ std::string Emitter::expression(E e, bool move) {
         nonnull = savedNonnull;
         auto noRefined = nonnullOn(e->children[0], false);
         nonnull.insert(noRefined.begin(), noRefined.end());
-        auto no = expression(e->children[2], move);
+        auto no = nullableBorrow ? consume(e->children[2], result) : expression(e->children[2], move);
         auto noPending = std::move(pending);
         pending = conditionPending;
         for (auto it = nonnull.begin(); it != nonnull.end();) {
@@ -1128,9 +1372,8 @@ std::string Emitter::expression(E e, bool move) {
         }
         for (std::size_t i = 0; i < scopes.size(); ++i)
             for (auto &[name, symbol] : scopes[i])
-                symbol.moved = symbol.moved || yesScopes[i][name].moved;
-        auto result = infer(e);
-        if (result.nullable) {
+                symbol.mergeFlow(yesScopes[i][name]);
+        if (result.nullable && !nullableBorrow) {
             yes = cppType(result) + "(" + yes + ")";
             no = cppType(result) + "(" + no + ")";
         }
@@ -1148,17 +1391,17 @@ std::string Emitter::expression(E e, bool move) {
         auto storage = result;
         storage.reference = false;
         storage.constant = result.reference && result.constant;
-        auto storageType = result.reference
+        auto storageType = nullableBorrow ? cppType(result) : result.reference
                                ? "std::reference_wrapper<" + cppType(storage, !result.ownerReference) + ">"
                                : cppType(storage);
-        if (result.reference) {
+        if (result.reference && !nullableBorrow) {
             yes = "std::ref(" + yes + ")";
             no = "std::ref(" + no + ")";
         }
         pending += "std::optional<" + storageType + "> " + temp + ";\nif (" + condition + ") {\n" +
                    yesPending + temp + ".emplace(" + yes + ");\n} else {\n" + noPending + temp + ".emplace(" +
                    no + ");\n}\n";
-        return result.reference ? temp + "->get()" : "std::move(*" + temp + ")";
+        return result.reference && !nullableBorrow ? temp + "->get()" : "std::move(*" + temp + ")";
     }
     case Expr::Binary: {
         auto a = e->children[0], b = e->children[1];
@@ -1174,11 +1417,7 @@ std::string Emitter::expression(E e, bool move) {
             if (s && s->parameter && classType(s->type) && !s->type.reference)
                 throw Diagnostic(e->loc, "class parameters are immutable borrows");
             if (op == "=" && a->kind == Expr::Name)
-                for (auto &scope : scopes)
-                    for (auto &[n, ref] : scope)
-                        if (ref.origin == root)
-                            throw Diagnostic(e->loc,
-                                             "cannot replace '" + root + "' while borrowed by '" + n + "'");
+                checkBorrowedOwner(root, e->loc, "replace");
             auto parent = a->kind == Expr::Member ? a->children[0] : E{};
             auto m = parent ? findMember(infer(parent), a->text) : a->resolved;
             if (m && m->kind == Decl::Property) {
@@ -1233,7 +1472,16 @@ std::string Emitter::expression(E e, bool move) {
                 left = id(a->text);
             } else
                 left = expression(a);
-            auto target = infer(a);
+            auto target = a->kind == Expr::Name && s && s->type.nullable ? s->type : infer(a);
+            const bool rebindsView = nullableClassBorrow(target) ||
+                (!target.reference && std::find(target.arrays.begin(), target.arrays.end(), "..") !=
+                                          target.arrays.end());
+            if (op == "=" && rebindsView && !unsafeDepth &&
+                (a->kind != Expr::Name || !s || !s->local) && !storageRoots(b).empty())
+                throw Diagnostic(b->loc, "cannot store a borrowed view in untracked storage", "S_LIFETIME");
+            if (op == "=" && ((!rebindsView && !target.arrays.empty()) ||
+                             (a->kind == Expr::Member && typeRecord(target))))
+                checkStorageMutation(a, e->loc);
             if ((target.ownerReference && a->kind == Expr::Name) ||
                 ((op == "=" || op == "+=") && target.name == "string" && target.arrays.empty() &&
                  !target.pointer))
@@ -1247,9 +1495,21 @@ std::string Emitter::expression(E e, bool move) {
                 }
             }
             auto right = consume(b, target);
-            if (op == "=")
-                if (auto target = symbol(root))
-                    target->moved = false;
+            if (op == "=") {
+                if (auto binding = symbol(root))
+                    binding->moved = false;
+                if (auto view = symbol(root); a->kind == Expr::Name && view && rebindsView) {
+                    auto sources = storageRoots(b);
+                    for (const auto &name : sources)
+                        if (auto owner = symbol(name); owner && owner->depth > view->depth)
+                            throw Diagnostic(b->loc, "borrowed storage cannot outlive '" + name + "'", "S_LIFETIME");
+                    if (temporaryThisBorrow(b) || (nullableClassBorrow(target) && temporaryNullableBorrow(b)))
+                        throw Diagnostic(b->loc, "cannot bind a reference or slice to a temporary object", "S_LIFETIME");
+                    view->borrowSources = std::move(sources);
+                    view->origin.clear();
+                    view->borrowLocation = b->loc;
+                }
+            }
             nonnull.erase(root);
             if (op == "^=")
                 return "less_rt::power_assign(" + left + ", " + right + ")";
@@ -1272,6 +1532,10 @@ std::string Emitter::expression(E e, bool move) {
             auto beforeLeft = nonnull;
             if (op == "??")
                 nonnull.erase(rootName(a));
+            const bool borrowed = op == "??" && nullableClassBorrow(infer(a));
+            if (borrowed && (temporaryNullableBorrow(b) || temporaryThisBorrow(b)))
+                throw Diagnostic(b->loc, "a nullable reference fallback cannot borrow a temporary object",
+                                 "S_LIFETIME");
             auto left = expression(a);
             nonnull = beforeLeft;
             auto saved = nonnull;
@@ -1279,19 +1543,30 @@ std::string Emitter::expression(E e, bool move) {
             nonnull.insert(refined.begin(), refined.end());
             auto leftPending = std::move(pending);
             pending.clear();
-            auto right = expression(b);
+            auto right = borrowed ? consume(b, infer(e)) : expression(b);
             nonnull = saved;
             auto rightPending = std::move(pending);
             pending = leftPending;
             if (rightPending.empty()) {
                 if (op == "??")
-                    return "less_rt::coalesce(" + left + ", [&] { return " + right + "; })";
+                    return "less_rt::coalesce(" + left + ", [&]" +
+                           (borrowed ? " -> " + cppType(infer(e)) : std::string{}) +
+                           " { return " + right + "; })";
                 return "(" + left + " " + op + " " + right + ")";
             }
             auto temp = "__lr_short_" + std::to_string(unique++);
             if (op == "??") {
                 auto optional = temp + "_optional";
                 pending += "auto " + optional + " = " + left + ";\n";
+                if (borrowed) {
+                    auto type = infer(e);
+                    type.nullable = true;
+                    auto wrapper = cppType(type);
+                    pending += wrapper + " " + temp + ";\nif (" + optional + ") { " + temp +
+                               " = " + optional + "; } else {\n" + rightPending + temp +
+                               " = " + wrapper + "(" + right + ");\n}\n";
+                    return "less_rt::unwrap(" + temp + ")";
+                }
                 pending += "std::remove_cvref_t<decltype(*" + optional + ")> " + temp + "{};\nif (" +
                            optional + ") { " + temp + " = *" + optional + "; } else {\n" + rightPending +
                            temp + " = " + right + ";\n}\n";
@@ -1352,8 +1627,7 @@ std::string Emitter::expression(E e, bool move) {
             }
             return p + "::" + field;
         }
-        if (parent->kind == Expr::Name && parent->text != "this" && !symbol(parent->text) &&
-            !(typeDecl(parent->text) != nullptr))
+        if (moduleImport(parent))
             return p + "::" + field;
         if (e->flag)
             return "less_rt::safe_map(" + p + ", [&](auto& __lr_value) { return less_rt::deref(__lr_value)." +
@@ -1383,6 +1657,14 @@ std::string Emitter::expression(E e, bool move) {
             for (auto index : indices)
                 values.push_back(expression(index));
             return "less_rt::deref(" + parent + ")." + id("__index") + "(" + join(values) + ")";
+        }
+        auto fixed = infer(e->children[0]);
+        if (!fixed.arrays.empty() && !fixed.pointer) {
+            const auto &extent = fixed.arrays.back();
+            if (!extent.empty() && extent != ".." && !inferredExtent(extent))
+                if (auto index = integerLiteral(e->children[1]);
+                    index && !index->negative && index->magnitude < std::stoull(extent))
+                    return "std::get<" + std::to_string(index->magnitude) + ">((" + parent + ").storage)";
         }
         return "(" + parent + ")[" + expression(e->children[1]) + "]";
     }
@@ -1416,8 +1698,13 @@ std::string Emitter::expression(E e, bool move) {
             throw Diagnostic(e->loc, "pointer casts require unsafe block");
         if (e->resolved && !e->resolved->errors.empty())
             return operatorCall(e->resolved, e->children[0], {}, e->loc);
-        auto value = expression(e->children[0]);
         const auto &target = e->type;
+        const auto to = expandAlias(target);
+        if (nullableClassBorrow(to))
+            return consume(e->children[0], target);
+        if (!to.reference && classBaseDistance(source, to) > 0)
+            return consume(e->children[0], target);
+        auto value = expression(e->children[0]);
         if (target.name == "string" && target.arrays.empty() && !target.pointer && !target.nullable &&
             !target.reference) {
             if (source.pointer || source.nullable)
@@ -1433,7 +1720,6 @@ std::string Emitter::expression(E e, bool move) {
             return "static_cast<" + cppType(target) + ">(less_rt::deref(" + value + "))";
         }
         const auto from = expandAlias(source);
-        const auto to = expandAlias(target);
         auto floating = [](const Type &type) {
             return type.name == "float" || type.name == "double" ||
                    type.name == "f32" || type.name == "f64";
@@ -1517,6 +1803,8 @@ std::string Emitter::operatorCall(D method, E receiver, const std::vector<E> &ar
     return call(invocation);
 }
 std::string Emitter::call(E e) {
+    if (!e->reflection.empty())
+        return reflectionCall(e);
     if (e->resolved && e->resolved->has("__memory_intrinsic"))
         return memoryCall(e);
     auto target = e->children[0];
@@ -1526,7 +1814,7 @@ std::string Emitter::call(E e) {
     D f;
     std::string callee;
     bool extension = false;
-    if (target->kind == Expr::Name) {
+    if (target->kind == Expr::Name || target->kind == Expr::Member) {
         if (auto d = typeQualifier(target)) {
             auto t = infer(target);
             if (d->has("static"))
@@ -1552,6 +1840,14 @@ std::string Emitter::call(E e) {
                         checkStorageMutation(affected, e->loc);
                     }
         }
+    if (f) {
+        const std::size_t offset = extension ? 1 : 0;
+        for (std::size_t i = 1; i < e->children.size() && i - 1 + offset < f->params.size(); ++i) {
+            const auto parameter = parameterType(f->params[i - 1 + offset]);
+            if (parameter.reference && !parameter.constant)
+                checkStorageMutation(e->children[i], e->loc);
+        }
+    }
     if (target->kind == Expr::Member) {
         auto t = infer(target->children[0]);
         // A mutable receiver can invalidate views regardless of the method's name.
@@ -1585,9 +1881,6 @@ std::string Emitter::call(E e) {
                                                        ? "less_rt::clone_owner(less_rt::deref("
                                                        : "less_rt::clone(") +
                                        expression(argument) + (classType(parameter->type) ? "))" : ")"));
-                    else if (classType(parameter->type) && parameter->type.reference &&
-                             !parameter->type.ownerReference)
-                        args.push_back("less_rt::deref(" + expression(argument) + ")");
                     else
                         args.push_back(consume(argument, parameter->type));
                 } else
@@ -1623,11 +1916,6 @@ std::string Emitter::call(E e) {
                    ", [&](auto& __lr_value) { return " + invocation + suffix + "(" + join(args) + "); })";
         }
     }
-
-    if (f && !f->has("__extension"))
-        for (std::size_t i = 0; i < f->params.size() && i + 1 < e->children.size(); ++i)
-            if (f->params[i]->type.reference && !f->params[i]->type.constant)
-                checkStorageMutation(e->children[i + 1], e->loc);
 
     std::string templateSuffix;
     auto appliedTypes = f && !f->resolvedTypeArgs.empty() ? f->resolvedTypeArgs : target->typeArgs;
@@ -1694,8 +1982,6 @@ std::string Emitter::call(E e) {
                 args.push_back(std::string(classType(p->type) ? "less_rt::clone_owner(less_rt::deref("
                                                               : "less_rt::clone(") +
                                expression(a) + (classType(p->type) ? "))" : ")"));
-            else if (classType(p->type) && p->type.reference && !p->type.ownerReference)
-                args.push_back("less_rt::deref(" + expression(a) + ")");
             else
                 args.push_back(consume(a, p->type));
         } else {
@@ -1763,7 +2049,7 @@ std::string Emitter::call(E e) {
     return result;
 }
 std::string Emitter::templatePrefix(D d) {
-    if (d->generics.empty())
+    if (d->generics.empty() && d->extentParameters.empty())
         return {};
     std::vector<std::string> p;
     for (auto &n : d->generics) {
@@ -1775,6 +2061,8 @@ std::string Emitter::templatePrefix(D d) {
         }
         p.push_back("typename " + name);
     }
+    for (const auto &extent : d->extentParameters)
+        p.push_back("std::size_t " + extent);
     return "template<" + join(p) + ">\n";
 }
 std::string Emitter::payloadResultType(D d) {
@@ -1805,6 +2093,13 @@ std::string Emitter::parameters(D d, bool defaults) {
     return join(params);
 }
 std::string Emitter::errorTransfer(const std::string &error, const Location &loc) {
+    // Capture bindings before control leaves the throwing expression. Local
+    // aliases in the protected block still resolve to their underlying owners.
+    for (auto &handler : exceptionalScopes)
+        for (std::size_t i = 0; i < handler.size(); ++i)
+            for (auto &[name, binding] : handler[i])
+                if (auto current = scopes[i].find(name); current != scopes[i].end())
+                    binding.mergeFlow(current->second);
     std::string out;
     auto handlers = catches;
     for (auto it = handlers.rbegin(); it != handlers.rend(); ++it) {
@@ -1847,8 +2142,62 @@ std::string Emitter::block(S s, bool scope) {
         scopes.emplace_back();
     auto savedCatches = catches;
     std::string out = "{\n";
-    for (auto &child : s->children)
-        out += statement(child);
+    BorrowUses uses;
+    std::vector<std::set<const Decl *>> usesByStatement;
+    std::set<const Decl *> *currentUses = nullptr;
+    const auto visitStatement = [&](auto &&self, S stmt, bool escapes) -> void {
+        const auto visitExpression = [&](auto &&visit, E expr, bool mayEscape) -> void {
+            if (!expr)
+                return;
+            if (expr->kind == Expr::Name && expr->resolved) {
+                currentUses->insert(expr->resolved.get());
+                if (mayEscape)
+                    uses.pinned.insert(expr->resolved.get());
+            } else if (expr->kind == Expr::Name)
+                uses.capturedNames.insert(expr->text);
+            if (expr->kind == Expr::Lambda) {
+                for (const auto &capture : expr->captures)
+                    uses.capturedNames.insert(capture.starts_with("new ") ? capture.substr(4) : capture);
+                if (expr->body)
+                    self(self, expr->body, true);
+            }
+            const bool aggregate = expr->kind == Expr::Tuple || expr->kind == Expr::InitializerList ||
+                                   expr->kind == Expr::New;
+            const bool storesIndirectly = expr->kind == Expr::Binary && expr->text == "=" &&
+                                          expr->children[0]->kind != Expr::Name;
+            for (std::size_t i = 0; i < expr->children.size(); ++i)
+                visit(visit, expr->children[i], mayEscape || aggregate ||
+                      (i > 0 && (expr->kind == Expr::Call || storesIndirectly)));
+        };
+        escapes |= stmt->kind == Statement::Defer || stmt->kind == Statement::Catch;
+        if (stmt->declaration) {
+            visitExpression(visitExpression, stmt->declaration->initializer, escapes);
+            for (auto arg : stmt->declaration->constructorArgs)
+                visitExpression(visitExpression, arg, true);
+        }
+        for (auto expr : stmt->expressions)
+            visitExpression(visitExpression, expr, escapes);
+        for (auto child : stmt->children)
+            if (child)
+                self(self, child, escapes);
+    };
+    for (auto child : s->children) {
+        if (child->kind == Statement::Variable)
+            uses.locals.insert(child->declaration.get());
+        currentUses = &usesByStatement.emplace_back();
+        visitStatement(visitStatement, child, false);
+        for (auto declaration : *currentUses)
+            ++uses.remaining[declaration];
+    }
+    borrowUses.push_back(std::move(uses));
+    for (std::size_t i = 0; i < s->children.size(); ++i) {
+        out += statement(s->children[i]);
+        auto &remaining = borrowUses.back().remaining;
+        for (auto declaration : usesByStatement[i])
+            if (--remaining.at(declaration) == 0)
+                remaining.erase(declaration);
+    }
+    borrowUses.pop_back();
     catches = savedCatches;
     out += "}\n";
     if (scope)
@@ -1927,10 +2276,11 @@ std::string Emitter::statement(S s) {
             nonnull.insert(guard.first);
         for (std::size_t i = 0; i < scopes.size(); ++i)
             for (auto &[name, sym] : scopes[i])
-                sym.moved = sym.moved || afterYes[i][name].moved;
+                sym.mergeFlow(afterYes[i][name]);
         return out + prefix + "if (" + condition + ") " + yes + (no.empty() ? "" : "else " + no);
     }
     case Statement::While: {
+        mergePossibleBorrowAssignments(s);
         auto c = expression(s->expressions[0]);
         auto conditionCode = std::move(pending);
         pending.clear();
@@ -1941,11 +2291,13 @@ std::string Emitter::statement(S s) {
         continueTargets.pop_back();
         --loopDepth;
         for (std::size_t i = 0; i < scopes.size(); ++i)
-            for (auto &[n, v] : scopes[i])
+            for (auto &[n, v] : scopes[i]) {
                 if (v.moved && !before[i][n].moved)
                     throw Diagnostic(
                         s->loc,
                         "moving an outer owner in a loop is not supported; reinitialize it each iteration");
+                v.mergeFlow(before[i][n]);
+            }
         if (conditionCode.empty())
             return out + "while (" + c + ") " + b;
         return out + "for (;;) {\n" + conditionCode + "if (!(" + c + ")) break;\n" + b + "}\n";
@@ -1953,6 +2305,7 @@ std::string Emitter::statement(S s) {
     case Statement::For: {
         scopes.emplace_back();
         auto init = statement(s->children[0]);
+        mergePossibleBorrowAssignments(s);
         auto c = s->expressions[0] ? expression(s->expressions[0]) : "true";
         auto conditionCode = std::move(pending);
         pending.clear();
@@ -1967,16 +2320,19 @@ std::string Emitter::statement(S s) {
         --loopDepth;
         continueTargets.pop_back();
         for (std::size_t i = 0; i < scopes.size(); ++i)
-            for (auto &[name, v] : scopes[i])
+            for (auto &[name, v] : scopes[i]) {
                 if (v.moved && !beforeBody[i][name].moved)
                     throw Diagnostic(
                         s->loc,
                         "moving an outer owner in a loop requires reinitialization before iteration ends");
+                v.mergeFlow(beforeBody[i][name]);
+            }
         scopes.pop_back();
         return out + "{\n" + init + "for (;;) {\n{\n" + conditionCode + "if (!(" + c + ")) break;\n}\n" + b +
                label + ": {\n" + stepCode + step + ";\n}\n}\n}\n";
     }
     case Statement::ForEach: {
+        mergePossibleBorrowAssignments(s);
         auto iterable = s->expressions[0];
         auto type = infer(iterable);
         if (temporaryThisBorrow(iterable) || (classType(type) && !type.reference &&
@@ -2032,11 +2388,13 @@ std::string Emitter::statement(S s) {
         continueTargets.pop_back();
         --loopDepth;
         for (std::size_t i = 0; i < scopes.size(); ++i)
-            for (auto &[name, v] : scopes[i])
+            for (auto &[name, v] : scopes[i]) {
                 if (v.moved && !beforeBody[i][name].moved)
                     throw Diagnostic(
                         s->loc,
                         "moving an outer owner in a loop requires reinitialization before iteration ends");
+                v.mergeFlow(beforeBody[i][name]);
+            }
         scopes.pop_back();
         return out + "{\n" + prefix + "for (" + item + " : " + collection + ") " + b + "}\n";
     }
@@ -2128,13 +2486,15 @@ std::string Emitter::statement(S s) {
         const auto outer = catches.size();
         catches.insert(catches.end(), handlers.rbegin(), handlers.rend());
         const auto priorNonnull = nonnull;
+        exceptionalScopes.push_back(scopes);
         auto body = statement(s->children[0]);
+        auto exceptional = std::move(exceptionalScopes.back());
+        exceptionalScopes.pop_back();
         catches.resize(outer);
-        const auto afterBody = scopes;
         auto merged = scopes;
         out += body + "goto " + done + ";\n";
         for (const auto &[label, handler] : handlers) {
-            scopes = afterBody;
+            scopes = exceptional;
             nonnull = priorNonnull;
             const auto declaration = handler->declaration;
             scopes.emplace_back();
@@ -2144,7 +2504,7 @@ std::string Emitter::statement(S s) {
             scopes.pop_back();
             for (std::size_t i = 0; i < scopes.size(); ++i)
                 for (const auto &[name, symbol] : scopes[i])
-                    merged[i][name].moved |= symbol.moved;
+                    merged[i][name].mergeFlow(symbol);
         }
         scopes = std::move(merged);
         nonnull = priorNonnull;
@@ -2228,7 +2588,7 @@ std::string Emitter::switchCode(S s, bool expressionMode) {
         scopes.pop_back();
         for (std::size_t i = 0; i < scopes.size(); ++i)
             for (auto &[n, v] : scopes[i])
-                merged[i][n].moved = merged[i][n].moved || v.moved;
+                merged[i][n].mergeFlow(v);
     }
     scopes = merged;
     if (d && d->kind == Decl::Enum && !hasDefault && covered.size() != d->members.size())
@@ -2296,10 +2656,12 @@ std::string Emitter::declaration(D d, bool member, bool prototype) {
         if ((t.reference || std::find(t.arrays.begin(), t.arrays.end(), "..") != t.arrays.end()) &&
             temporaryThisBorrow(d->initializer))
             throw Diagnostic(d->loc, "cannot bind a reference or slice to a temporary object");
+        if (nullableClassBorrow(t) && temporaryNullableBorrow(d->initializer))
+            throw Diagnostic(d->loc, "cannot bind a nullable reference to a temporary object", "S_LIFETIME");
         if (t.reference && d->initializer && d->initializer->kind == Expr::Conditional &&
-            rootName(d->initializer).empty())
+            storageRoots(d->initializer).empty() && !nullableClassBorrow(t))
             throw Diagnostic(
-                d->loc, "a stored conditional reference must borrow from the same owner in both branches");
+                d->loc, "a stored conditional reference needs a known storage origin");
         const auto savedInitializer = staticFieldInitializer;
         staticFieldInitializer |= member && d->has("static");
         auto init = d->initializer ? consume(d->initializer, t) : "";
@@ -2323,12 +2685,25 @@ std::string Emitter::declaration(D d, bool member, bool prototype) {
             if (borrowed)
                 origin = "__closure";
         }
+        const bool tracksBorrow = d->initializer &&
+            (t.reference || std::find(t.arrays.begin(), t.arrays.end(), "..") != t.arrays.end());
+        auto sources = tracksBorrow ? storageRoots(d->initializer) : std::set<std::string>{};
         bind(d->name, {t, false, false, false, !member && currentFunction && !d->has("static"), origin}, d->loc);
-        symbol(d->name)->declaration = d;
+        auto binding = symbol(d->name);
+        binding->declaration = d;
+        if (tracksBorrow) {
+            binding->borrowSources = std::move(sources);
+            binding->borrowLocation = d->initializer->loc;
+        }
         std::string out;
         if (d->has("static") && (member || currentFunction))
             out += member ? "inline static " : "static ";
-        out += cppType(t) + " " + id(d->name) + (init.empty() ? "{}" : " = " + init) + ";\n";
+        out += cppType(t) + " " + id(d->name);
+        if (!init.empty())
+            out += " = " + init;
+        else if (!member || !fieldNeedsInitialization(d))
+            out += "{}";
+        out += ";\n";
         auto prefix = std::move(pending);
         pending.clear();
         return prefix + out;
@@ -2406,7 +2781,8 @@ std::string Emitter::declaration(D d, bool member, bool prototype) {
         out += "inline ";
     if (d->has("static") || (member && types[currentClass]->has("static")))
         out += "static ";
-    if (d->has("virtual") || d->has("abstract") || (member && types[currentClass]->kind == Decl::Interface))
+    if (d->has("virtual") || d->has("abstract") || (member && types[currentClass]->kind == Decl::Interface) ||
+        (destructor && owningBaseClasses.contains(typeDecl(currentClass).get())))
         out += "virtual ";
     const bool conversion = d->kind == Decl::Operator && d->name == "as" && d->errors.empty();
     if (!constructor && !destructor && !conversion)
@@ -2442,10 +2818,12 @@ std::string Emitter::declaration(D d, bool member, bool prototype) {
     for (auto &p : d->params) {
         auto t = parameterType(p);
         bind(p->name, {t, false, !p->has("new")}, p->loc);
+        symbol(p->name)->declaration = p;
     }
     auto savedCatches = catches;
     catches.clear();
     auto body = d->body;
+    std::vector<std::string> initializers;
     if (constructor && !body->children.empty()) {
         auto first = body->children[0];
         if (first->kind == Statement::Expression) {
@@ -2458,13 +2836,30 @@ std::string Emitter::declaration(D d, bool member, bool prototype) {
                 std::vector<std::string> args;
                 for (std::size_t i = 1; i < call->children.size(); ++i)
                     args.push_back(expression(call->children[i]));
-                out += " : " + id(base) + "(" + join(args) + ")";
+                initializers.push_back(id(base) + "(" + join(args) + ")");
                 body = std::make_shared<Statement>(*body);
                 body->children.erase(body->children.begin());
             }
         }
     }
+    if (!d->fieldInitializers.empty()) {
+        for (const auto &[field, value] : d->fieldInitializers) {
+            auto initialized = consume(value, field->type);
+            if (!pending.empty())
+                throw Diagnostic(value->loc, "field initializer requires a value without deferred effects",
+                                 "S_FIELD_INITIALIZATION");
+            initializers.push_back(id(field->name) + "(" + initialized + ")");
+        }
+        body = std::make_shared<Statement>(*body);
+        body->children.erase(body->children.begin(), body->children.begin() + d->fieldInitializers.size());
+    }
+    if (!initializers.empty())
+        out += " : " + join(initializers);
     auto generatedBody = block(body, false);
+    if ((constructor || destructor) && types[currentClass]->has("__track_instances"))
+        generatedBody.insert(2, constructor
+            ? "typename decltype(__lr_instance)::Activation __lr_activation{__lr_instance};\n"
+            : "__lr_instance.deactivate();\n");
     if (d->has("async"))
         generatedBody.insert(2, "co_await std::suspend_never{};\n");
     if (d->has("async") && d->type.args[0].name == "void")
@@ -2554,22 +2949,32 @@ std::string Emitter::record(D d) {
         } else
             out += declaration(m, true);
     }
+    if (d->has("__track_instances"))
+        out += "private:\nless_rt::InstanceRegistration<" + id(d->name) + "> __lr_instance{this};\n";
     if (d->has("static"))
         out += id(d->name) + "() = delete;\n";
     else if (d->kind == Decl::Interface)
         out += "virtual ~" + id(d->name) + "() = default;\n";
     else if (d->kind == Decl::Class) {
         out += "public:\n";
+        const bool tracked = d->has("__track_instances");
         if (!hasCtor)
-            out += id(d->name) + "() = default;\n";
+            out += id(d->name) + (tracked ? "() { __lr_instance.activate(); }\n" : "() = default;\n");
+        const bool polymorphicOwner = owningBaseClasses.contains(d.get());
+        if ((polymorphicOwner || tracked) &&
+            std::none_of(d->members.begin(), d->members.end(),
+                         [](D member) { return member->kind == Decl::Destructor; }))
+            out += std::string(polymorphicOwner ? "virtual ~" : "~") + id(d->name) + "()" +
+                   (tracked ? " { __lr_instance.deactivate(); }\n" : " = default;\n");
         std::vector<std::string> copies;
         if (!d->base.empty())
-            copies.push_back(id(d->base) + "(__lr_source)");
+            copies.push_back(id(d->base) + "(__lr_copy)");
         for (auto &m : d->members)
             if (m->kind == Decl::Variable && !m->has("static")) {
-                auto value = "__lr_source." + id(m->name);
-                copies.push_back(id(m->name) + "(" +
-                                 (m->type.reference ? value : "less_rt::clone(" + value + ")") + ")");
+                auto value = "__lr_copy.template get<" + id(d->name) + ">()." + id(m->name);
+                auto initializer = directSelfReference(m) ? "(*this)" :
+                                   m->type.reference ? value : "less_rt::clone(" + value + ")";
+                copies.push_back(id(m->name) + "(" + initializer + ")");
             }
         bool explicitCopy = std::any_of(d->members.begin(), d->members.end(), [&](D ctor) {
             return ctor->kind == Decl::Constructor && ctor->params.size() == 1 &&
@@ -2577,8 +2982,12 @@ std::string Emitter::record(D d) {
                    (ctor->params[0]->type.name == d->name || ctor->params[0]->type.name == "this");
         });
         if (!explicitCopy)
-            out += id(d->name) + "(const " + id(d->name) + "& __lr_source)" +
-                   (copies.empty() ? "" : " : " + join(copies)) + " {}\n";
+            out += "using __lr_deep_copy = " + id(d->name) + ";\n"
+                   "template<class __lr_source_type>\n"
+                   "requires std::is_base_of_v<" + id(d->name) + ", __lr_source_type>\n" +
+                   id(d->name) + "(less_rt::CopySource<__lr_source_type> __lr_copy)" +
+                   (copies.empty() ? "" : " : " + join(copies)) +
+                   (tracked ? " { __lr_instance.activate(); }\n" : " {}\n");
     }
     // C++20 aggregate initialization handles structs without constructors.
     (void)hasCtor;
@@ -2670,6 +3079,16 @@ void Emitter::prepare() {
         module.declarations = std::move(expanded);
     }
     prepareTypes();
+    const auto markOwningBase = [&](D record) {
+        if (record->kind == Decl::Class)
+            if (auto base = baseClass(record); base && base->kind == Decl::Class)
+                owningBaseClasses.insert(base.get());
+    };
+    for (const auto &[name, record] : types)
+        markOwningBase(record);
+    for (const auto &[name, records] : ambiguousRecords)
+        for (auto record : records)
+            markOwningBase(record);
     if (!types.contains("Task")) {
         auto task = Parser(lex("struct Task<T> { bool ready() const; void start(); T get(); void cancel(); };",
                                "<runtime Task>")).program().front();
@@ -2711,6 +3130,8 @@ void Emitter::prepare() {
 std::string Emitter::emit() {
     prepare();
     std::string out = "#include \"less_runtime.hpp\"\n#include \"less_control.hpp\"\n";
+    if (usesInstances)
+        out += "#include \"less_instances.hpp\"\n";
     usesTaskRuntime = false;
     std::set<std::string> runtimeGroups;
     for (const auto &module : modules)
@@ -2743,12 +3164,7 @@ std::string Emitter::emit() {
                 if (dep == mi)
                     throw Diagnostic(d->loc, "module was not loaded: " + d->name);
                 auto depns = "__lr_module_" + std::to_string(dep);
-                auto alias = d->alias;
-                if (alias.empty() && !d->wildcard && d->importedNames.empty()) {
-                    auto dot = d->name.find_last_of('.');
-                    alias = dot == std::string::npos ? d->name : d->name.substr(dot + 1);
-                }
-                std::string exports, unqualifiedExports;
+                std::string unqualifiedExports;
                 std::set<std::string> available;
                 const auto importSymbol = [&](D ex) {
                     if (ex->exported) {
@@ -2760,7 +3176,6 @@ std::string Emitter::emit() {
                                 d->importedNames.end()) {
                             auto name = ex->has("__extern") ? ex->name : id(ex->name);
                             auto usingDeclaration = "using " + depns + "::" + name + ";\n";
-                            exports += usingDeclaration;
                             bool hidden = ex->kind == Decl::Function &&
                                           std::any_of(module.declarations.begin(), module.declarations.end(),
                                                       [&](D local) {
@@ -2779,8 +3194,6 @@ std::string Emitter::emit() {
                     else
                         importSymbol(ex);
                 out += unqualifiedExports;
-                if (!alias.empty())
-                    out += "namespace " + id(alias) + " {\n" + exports + "}\n";
                 for (auto &n : d->importedNames)
                     if (!available.contains(n))
                         throw Diagnostic(d->loc, "module does not export '" + n + "'");

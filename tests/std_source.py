@@ -7,20 +7,20 @@ import tempfile
 root=Path(__file__).resolve().parents[1]
 compiler=Path(sys.argv[1]).resolve()
 source=r'''
-import std.testing;
+import std.testing as testing;
 import std.math;
-import std.random;
-import std.hash;
-import std.list;
+import std.random as random;
+import std.hash as hash;
+import std.list as list;
 import std.collections;
-import std.pool;
+import std.pool as pool;
 import std.event;
 import std.ecs;
 import std.range;
 import std.sequence;
 import std.streams;
 import std.io;
-import std.memory;
+import std.memory as memory;
 import std.task;
 int destroyed=0;
 int calls=0;
@@ -171,11 +171,11 @@ with tempfile.TemporaryDirectory(prefix='less std source ') as folder:
 
 
     negatives = {
-        'pool identity cannot be copied': 'import std.pool;import std.memory;int main(){ObjectPool<int> value;var other=memory.copy(value);return 0;}',
-        'signal identity cannot be copied': 'import std.event;import std.memory;int main(){Signal<int> value;var other=memory.copy(value);return 0;}',
-        'world identity cannot be copied': 'import std.ecs;import std.memory;int main(){World value;var other=memory.copy(value);return 0;}',
-        'component store identity cannot be copied': 'import std.ecs;import std.memory;int main(){ComponentStore<int> value;var other=memory.copy(value);return 0;}',
-        'worker cannot borrow a local': 'import std.internal.core;int main(){int value=7;var work=core.___background<int>(()->value);return 0;}',
+        'pool identity cannot be copied': 'import std.pool as pool;import std.memory as memory;int main(){ObjectPool<int> value;var other=memory.copy(value);return 0;}',
+        'signal identity cannot be copied': 'import std.event;import std.memory as memory;int main(){Signal<int> value;var other=memory.copy(value);return 0;}',
+        'world identity cannot be copied': 'import std.ecs;import std.memory as memory;int main(){World value;var other=memory.copy(value);return 0;}',
+        'component store identity cannot be copied': 'import std.ecs;import std.memory as memory;int main(){ComponentStore<int> value;var other=memory.copy(value);return 0;}',
+        'worker cannot borrow a local': 'import std.internal.core as core;int main(){int value=7;var work=core.___background<int>(()->value);return 0;}',
         'void pointer return needs a value': 'void* invalid(){return;}int main(){return 0;}',
     }
     for name, code in negatives.items():

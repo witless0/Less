@@ -23,10 +23,10 @@ with tempfile.TemporaryDirectory(prefix="less roadmap ") as temp:
 
     entry.write_text(r"""
 import std.ecs;
-import std.task;
-import std.save;
-import std.io;
-import std.audio;
+import std.task as task;
+import std.save as save;
+import std.io as io;
+import std.audio as audio;
 
 int cleaned=0;
 async Task<int> child() {
@@ -175,7 +175,7 @@ int main() {
 }
 """, encoding="utf8")
         run([compiler, entry, "--link", obj, "-o", output, "--run"], expected=7)
-        entry.write_text("import foreign; int main() { return __foreign_step(null, 4); }", encoding="utf8")
+        entry.write_text("import foreign as foreign; int main() { return __foreign_step(null, 4); }", encoding="utf8")
         result = run([compiler, entry, "--analyze-json"], expected=1)
         assert b"extern C calls with raw pointers require unsafe" in result.stdout
         header.write_text("int variadic(const char *text, ...);\n", encoding="utf8")

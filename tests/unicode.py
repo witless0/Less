@@ -27,7 +27,7 @@ def build(folder, name, source):
 
 SEMANTICS = r'''
 import std.unicode;
-import std.console;
+import std.console as console;
 
 usize borrowedCount(uString value) { return value.codePointCount(); }
 
@@ -82,7 +82,7 @@ int main() {
 
 SANITIZER = r'''
 import std.unicode;
-import std.console;
+import std.console as console;
 extern "runtime.console" { int __readByte(); }
 int main() {
     string bytes="";
@@ -99,7 +99,7 @@ int main() {
 
 LINE_READER = r'''
 import std.unicode;
-import std.console;
+import std.console as console;
 int main() {
     uString first=console.readUnicode();
     console.writeLine(first);

@@ -76,8 +76,8 @@ int main() {
         ("export static int f() { return 0; }", "cannot be exported"),
         ("class P { static virtual int f() { return 0; } };", "virtual dispatch"),
         ("int f(int n) { static int& value=n; return value; }", "owned storage"),
-        ("import counter; int main() { return counter.initial(); }", "does not export"),
-        ("import counter; int main() { return counter.initialValue; }", "does not export"),
+        ("import counter as counter; int main() { return counter.initial(); }", "does not export"),
+        ("import counter as counter; int main() { return counter.initialValue; }", "does not export"),
     ]
     for code, message in invalid:
         source.write_text(code, encoding="utf8")

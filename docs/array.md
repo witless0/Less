@@ -3,7 +3,7 @@
 `Array<T>` is a Less library class wrapping one private built-in dynamic array `T[]`. It uses the underlying array's allocation and ownership rules. Built-in `T[]` and fixed `T[N]` remain available independently.
 
 ```less
-import std.array;
+import std.array as array;
 
 int main() {
     Array<int> numbers;

@@ -1,0 +1,50 @@
+import std.console;
+
+int destroyedItems = 0;
+int destroyedSwords = 0;
+
+class GameItem {
+    virtual string operator as() { return "Game item"; }
+    ~GameItem() { destroyedItems += 1; }
+};
+
+class SwordItem extends GameItem {
+    override string operator as() { return "Sword"; }
+    ~SwordItem() { destroyedSwords += 1; }
+};
+
+class PotionItem extends GameItem {
+    override string operator as() { return "Potion"; }
+};
+
+var registerItems() {
+    GameItem[] inventory;
+    for (type Item in GameItem::DerivedTypes()) {
+        # Transfer the new object's owner into the array without slicing.
+        inventory.pushBack(Item());
+    }
+    return inventory;
+}
+
+int main() {
+    InstanceHandle<GameItem>[] snapshot;
+    {
+        var inventory = registerItems();
+        snapshot = GameItem::Instances();
+        if inventory.length() != 2 || snapshot.length() != 2 { return 1; }
+
+        # Calls through a GameItem reference use the original derived type.
+        for (var item in inventory) {
+            std.console.writeLine(item as string);
+        }
+    }
+
+    # The snapshot does not keep the inventory or its items alive.
+    if GameItem::Instances().length() != 0 { return 2; }
+    for handle in snapshot {
+        if handle.alive() { return 3; }
+    }
+    if destroyedItems != 2 || destroyedSwords != 1 { return 4; }
+    std.console.writeLine("Inventory released all live items.");
+    return 0;
+}

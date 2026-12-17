@@ -96,6 +96,37 @@ class FunctionIR {
     int value(E e, bool move = false) {
         if (!e)
             return -1;
+        const auto scalarLocal = [&](E node) {
+            const auto &type = node->checkedType;
+            return node->kind == Expr::Name && node->resolved && context.locals.contains(node->resolved.get()) &&
+                   (type.name == "int" || type.name == "i32") && !type.reference && numericType(type);
+        };
+        if (e->kind == Expr::Unary && !e->resolved && (e->text == "++" || e->text == "--") &&
+            scalarLocal(e->children.front())) {
+            auto target = e->children.front();
+            const auto previous = value(target);
+            const auto one = nextValue++;
+            const auto updated = nextValue++;
+            blocks[current].code.push_back({"literal", "1", "int", {}, e->loc, one});
+            blocks[current].code.push_back({e->text == "++" ? "eval +" : "eval -", "", "int",
+                                            {previous, one}, e->loc, updated});
+            blocks[current].code.push_back({"write", symbol(target), "int", {updated}, e->loc});
+            return e->flag ? previous : updated;
+        }
+        static const std::set<std::string> arithmeticAssignments{
+            "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^^=", "<<=", ">>=", "^="};
+        if (e->kind == Expr::Binary && !e->resolved && arithmeticAssignments.contains(e->text) &&
+            scalarLocal(e->children.front()) && numericType(e->children[1]->checkedType) &&
+            (e->children[1]->checkedType.name == "int" || e->children[1]->checkedType.name == "i32")) {
+            auto target = e->children.front();
+            const auto old = value(target);
+            const auto operand = value(e->children[1]);
+            const auto updated = nextValue++;
+            blocks[current].code.push_back({"eval " + e->text.substr(0, e->text.size() - 1), "", "int",
+                                            {old, operand}, e->loc, updated});
+            blocks[current].code.push_back({"write", symbol(target), "int", {updated}, e->loc});
+            return updated;
+        }
         if (e->kind == Expr::Conditional ||
             (e->kind == Expr::Binary && (e->text == "&&" || e->text == "||" || e->text == "??"))) {
             int condition = value(e->children[0]);
@@ -135,9 +166,11 @@ class FunctionIR {
             auto left = e->children[0];
             if (left->kind == Expr::Name) {
                 blocks[current].code.push_back({"write", symbol(left), typeName(e->checkedType), {rhs}, e->loc});
-                if (left->resolved && !declaredType(left->resolved.get()).reference &&
-                    isSlice(declaredType(left->resolved.get())))
-                    bindView(left->resolved.get(), e->children[1]);
+                if (left->resolved) {
+                    const auto &target = declaredType(left->resolved.get());
+                    if ((!target.reference && isSlice(target)) || (target.reference && target.nullable))
+                        bindView(left->resolved.get(), e->children[1]);
+                }
             } else
                 value(left);
             return rhs;
@@ -158,7 +191,7 @@ class FunctionIR {
             }
         } else
             for (auto child : e->children)
-                args.push_back(value(child, e->kind == Expr::Unary && e->text == "await"));
+                args.push_back(value(child, e->owningUpcast || (e->kind == Expr::Unary && e->text == "await")));
         std::string op = e->kind == Expr::Name      ? "read"
                          : e->kind == Expr::Call    ? "call"
                          : e->kind == Expr::Literal ? "literal"
@@ -402,6 +435,8 @@ class FunctionIR {
         const auto origins = [&](auto &&self, E expression, const State &state) -> Origins {
             if (!expression)
                 return {};
+            if (expression->kind == Expr::Literal && expression->text == "null")
+                return {};
             if (expression->kind == Expr::Name) {
                 if (expression->text == "this")
                     return {receiver};
@@ -422,6 +457,12 @@ class FunctionIR {
                 result.insert(alternative.begin(), alternative.end());
                 return result;
             }
+            if (expression->kind == Expr::Binary && expression->text == "??") {
+                auto result = self(self, expression->children[0], state);
+                auto other = self(self, expression->children[1], state);
+                result.insert(other.begin(), other.end());
+                return result;
+            }
             if (expression->kind == Expr::Call ||
                 (expression->resolved && expression->resolved->kind == Decl::Operator)) {
                 // Raw pointer lifetimes belong to the caller's unsafe contract.
@@ -435,10 +476,16 @@ class FunctionIR {
                     if (callee->has("__returns_this"))
                         return self(self, borrowArgument(expression, receiver), state);
                     for (int index : callee->borrowedParameters) {
-                        auto source = index == localStorage
-                            ? Origins{localStorage} : self(self, borrowArgument(expression, index), state);
+                        auto argument = borrowArgument(expression, index);
+                        auto source = index == localStorage ? Origins{localStorage} :
+                                      index == receiver && !argument && !callee->has("static")
+                                          ? Origins{receiver}
+                                          : self(self, argument, state);
                         result.insert(source.begin(), source.end());
                     }
+                } else if (expression->kind == Expr::Call &&
+                           expression->children[0]->kind == Expr::Member) {
+                    return self(self, expression->children[0]->children[0], state);
                 }
                 return result;
             }
@@ -625,7 +672,75 @@ std::string typedIR(Analysis &analysis, bool serialize) {
                 walk(d);
     return out.str();
 }
-std::string llvmIR(Analysis &analysis) {
+static bool emitLLVMReduction(std::ostream &out, const LLVMFunction &function) {
+    auto d = function.declaration;
+    const auto i32 = [](const Type &type) {
+        return (type.name == "int" || type.name == "i32") && numericType(type) && !type.reference;
+    };
+    if (!i32(d->type) || d->params.size() != 1 || !i32(d->params.front()->type) ||
+        d->body->kind != Statement::Block || d->body->children.size() != 3)
+        return false;
+    const auto &body = d->body->children;
+    const auto local = [&](S statement) -> D {
+        return statement->kind == Statement::Variable && i32(statement->declaration->type)
+                   ? statement->declaration : D{};
+    };
+    auto accumulator = local(body[0]);
+    auto loop = body[1];
+    auto result = body[2];
+    if (!accumulator || !accumulator->initializer || loop->kind != Statement::For ||
+        loop->children.size() != 2 || loop->expressions.size() != 2 ||
+        result->kind != Statement::Return || result->expressions.size() != 1 ||
+        result->expressions.front()->kind != Expr::Name || result->expressions.front()->resolved != accumulator)
+        return false;
+    auto initial = integerLiteral(accumulator->initializer);
+    const auto &setup = loop->children[0]->children;
+    const auto &steps = loop->children[1]->children;
+    if (!initial || initial->magnitude != 0 || setup.size() != 1 || steps.size() != 1 ||
+        steps[0]->kind != Statement::Expression || steps[0]->expressions.size() != 1)
+        return false;
+    auto counter = local(setup.front());
+    if (!counter || !counter->initializer)
+        return false;
+    auto first = integerLiteral(counter->initializer);
+    auto condition = loop->expressions[0];
+    auto update = loop->expressions[1];
+    auto accumulate = steps.front()->expressions.front();
+    const auto boundTo = [](E expression, D declaration) {
+        return expression->kind == Expr::Name && expression->resolved == declaration;
+    };
+    if (!first || first->negative || first->magnitude > 2147483647 ||
+        !condition || condition->kind != Expr::Binary || condition->resolved ||
+        (condition->text != "<" && condition->text != "<=") ||
+        !boundTo(condition->children[0], counter) || !boundTo(condition->children[1], d->params[0]) ||
+        !update || update->kind != Expr::Unary || update->resolved || update->text != "++" ||
+        !boundTo(update->children.front(), counter) || accumulate->kind != Expr::Binary ||
+        accumulate->resolved || accumulate->text != "+=" ||
+        !boundTo(accumulate->children[0], accumulator) || !boundTo(accumulate->children[1], counter))
+        return false;
+    const bool inclusive = condition->text == "<=";
+    out << "define " << (d->has("__extern") ? "" : "internal ") << "i32 @" << function.name
+        << "(i32 %bound) {\nentry:\n";
+    if (inclusive) {
+        // The original counter wraps at INT_MAX and the inclusive comparison never exits.
+        out << "  %wraps = icmp eq i32 %bound, 2147483647\n"
+               "  br i1 %wraps, label %spin, label %range\n"
+               "spin:\n  br label %spin\nrange:\n";
+    }
+    out << "  %empty = icmp " << (inclusive ? "slt" : "sle") << " i32 %bound, " << first->magnitude
+        << "\n  br i1 %empty, label %zero, label %sum\n"
+           "zero:\n  ret i32 0\nsum:\n  %end = sext i32 %bound to i64\n";
+    const auto last = inclusive ? "%end" : "%last";
+    if (!inclusive)
+        out << "  %last = sub i64 %end, 1\n";
+    out << "  %delta = sub i64 " << last << ", " << first->magnitude
+        << "\n  %count = add i64 %delta, 1\n  %endpoints = add i64 " << last << ", " << first->magnitude
+        << "\n  %product = mul i64 %count, %endpoints\n  %half = lshr i64 %product, 1\n"
+           "  %result = trunc i64 %half to i32\n  ret i32 %result\n}\n";
+    return true;
+}
+
+std::string llvmIR(Analysis &analysis, bool optimize) {
     const IRContext context(analysis);
     std::map<std::string, LLVMFunction> functions;
     std::set<std::string> staticVariables;
@@ -708,6 +823,8 @@ std::string llvmIR(Analysis &analysis) {
             emitLLVMDeclaration(out, function);
             continue;
         }
+        if (optimize && emitLLVMReduction(out, function))
+            continue;
         FunctionIR ir(context, function.declaration);
         emitLLVMFunction(out, function, ir.controlFlow(), functions, staticVariables, arithmetic);
     }
@@ -718,6 +835,15 @@ void diagnoseWarnings(Analysis &analysis, const Module &module) {
     const auto inspectExpression = [&](auto &&self, E expression, const auto &visitStatement) -> void {
         if (!expression)
             return;
+        if (expression->kind == Expr::Binary && !expression->resolved &&
+            (expression->text == "^" || expression->text == "^=")) {
+            const auto &left = expression->children[0]->checkedType;
+            const auto &right = expression->children[1];
+            if ((left.name == "int" || left.name == "i32") && numericType(left))
+                if (auto exponent = integerLiteral(right); exponent && exponent->negative)
+                    analysis.warning(right->loc, "negative exponent is invalid for integer power",
+                                     "W_NEGATIVE_EXPONENT");
+        }
         if (expression->kind == Expr::Binary && !expression->resolved &&
             (expression->text == "<<" || expression->text == ">>" ||
              expression->text == "<<=" || expression->text == ">>=")) {

@@ -1,4 +1,4 @@
-#include "compiler.hpp"
+#include "semantic.hpp"
 #include <algorithm>
 #include <functional>
 #include <sstream>
@@ -32,10 +32,7 @@ std::vector<D> Emitter::visibleFunctions(const std::string &name, const std::str
     for (auto import : local->declarations) {
         if (import->kind != Decl::Import)
             continue;
-        auto moduleAlias = import->alias;
-        if (moduleAlias.empty())
-            moduleAlias = import->name.substr(import->name.find_last_of('.') + 1);
-        if (!alias.empty() && moduleAlias != alias)
+        if (!alias.empty() && import->importQualifier != alias)
             continue;
         if (!import->importedNames.empty() &&
             std::find(import->importedNames.begin(), import->importedNames.end(), name) ==
@@ -125,7 +122,8 @@ void Emitter::validateOverloads(const std::vector<D> &declarations) {
 }
 
 D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E> &arguments,
-                          const std::vector<Type> &explicitTypes, const Type &receiver, Location loc) {
+                          const std::vector<Type> &explicitTypes, const Type &receiver, Location loc,
+                          const Type *expected) {
     if (candidates.empty())
         return {};
     struct Match {
@@ -134,6 +132,7 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
         int genericPenalty;
     };
     std::vector<Match> viable;
+    std::set<std::string> undeduced;
     auto valueKey = [&](Type t) {
         t.reference = false;
         t.object = t.ownerReference = false;
@@ -182,15 +181,31 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
         if (!valid)
             continue;
         std::map<std::string, Type> bindings;
+        std::map<std::string, std::string> extents;
         if (auto owner = typeDecl(d->owner); owner && receiver.name == typeKey(owner))
             for (std::size_t i = 0; i < owner->generics.size() && i < receiver.args.size(); ++i)
                 bindings[owner->generics[i]] = receiver.args[i];
         for (std::size_t i = 0; i < explicitTypes.size(); ++i)
             bindings[d->generics[genericOffset + i]] = explicitTypes[i];
+        bool fromResult = false;
         std::function<bool(Type, Type)> deduce = [&](Type pattern, Type actual) {
+            for (std::size_t i = 0; i < pattern.arrays.size(); ++i) {
+                auto &dimension = pattern.arrays[pattern.arrays.size() - 1 - i];
+                if (!inferredExtent(dimension))
+                    continue;
+                if (i >= actual.arrays.size())
+                    return false;
+                const auto &length = actual.arrays[actual.arrays.size() - 1 - i];
+                if (length.empty() || length == "..")
+                    return false;
+                extents[dimension] = length;
+                dimension = length;
+            }
             bool variable =
                 std::find(d->generics.begin(), d->generics.end(), pattern.name) != d->generics.end();
             if (variable) {
+                if (actual.name == "null")
+                    return !fromResult;
                 const bool borrowedObject =
                     actual.arrays.empty() && classType(actual) && actual.reference && !actual.ownerReference;
                 if (actual.arrays.size() < pattern.arrays.size())
@@ -206,14 +221,14 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
                     actual.pointer = false;
                 }
                 if (pattern.nullable) {
-                    if (!actual.nullable)
+                    if (fromResult && !actual.nullable)
                         return false;
                     actual.nullable = false;
                 }
                 actual.object |= borrowedObject;
                 actual.reference = actual.constant = false;
                 if (auto it = bindings.find(pattern.name); it != bindings.end())
-                    return valueKey(it->second) == valueKey(actual) ||
+                    return fromResult || valueKey(it->second) == valueKey(actual) ||
                            std::find(d->generics.begin() + genericOffset,
                                      d->generics.begin() + genericOffset + explicitTypes.size(),
                                      pattern.name) !=
@@ -228,13 +243,37 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
                     return false;
             return true;
         };
-        for (std::size_t i = 0; valid && i < arguments.size(); ++i)
-            valid = deduce(d->params[i]->type, infer(arguments[i]));
-        for (const auto &g : d->generics)
-            valid &= bindings.contains(g);
+        for (std::size_t i = 0; valid && i < arguments.size(); ++i) {
+            auto pattern = d->params[i]->type;
+            auto actual = infer(arguments[i]);
+            if (arguments[i]->kind == Expr::InitializerList && !pattern.arrays.empty() &&
+                inferredExtent(pattern.arrays.back()) && !arguments[i]->children.empty() && d->generics.empty()) {
+                actual = pattern;
+                actual.arrays.back() = std::to_string(arguments[i]->children.size());
+            }
+            valid = deduce(pattern, actual);
+        }
+        if (valid && candidates.size() == 1 && expected && !dependent(*expected) &&
+            std::any_of(d->generics.begin(), d->generics.end(),
+                        [&](const auto &name) { return !bindings.contains(name); })) {
+            // Context can fill missing type arguments, but cannot break an overload tie.
+            auto fromArguments = bindings;
+            fromResult = true;
+            if (!deduce(d->type, *expected))
+                bindings = std::move(fromArguments);
+        }
+        if (valid)
+            for (const auto &g : d->generics)
+                if (!bindings.contains(g)) {
+                    undeduced.insert(g);
+                    valid = false;
+                }
         if (!valid)
             continue;
         std::function<Type(Type)> substitute = [&](Type t) {
+            for (auto &dimension : t.arrays)
+                if (auto length = extents.find(dimension); length != extents.end())
+                    dimension = length->second;
             for (auto &a : t.args)
                 a = substitute(a);
             if (auto it = bindings.find(t.name); it != bindings.end()) {
@@ -277,7 +316,8 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
             bool lvalue = actual.reference || argument->kind == Expr::Name ||
                           argument->kind == Expr::Member || argument->kind == Expr::Index ||
                           (argument->kind == Expr::Unary && (argument->text == "&" || argument->text == "*"));
-            if (target.reference && !target.constant && (!lvalue || actual.constant)) {
+            if (target.reference && !target.constant && (!lvalue || actual.constant) &&
+                !(target.nullable && actual.name == "null")) {
                 rejectedConstReference |= actual.constant;
                 valid = false;
                 break;
@@ -295,6 +335,9 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
             else if (dependent(actual) || argument->kind == Expr::InitializerList ||
                      argument->kind == Expr::Tuple)
                 rank = 8;
+            else if (int distance = classBaseDistance(actual, target);
+                     distance > 0 && (!actual.nullable || target.nullable))
+                rank = distance + (target.nullable && !actual.nullable ? 2 : 0);
             else if (!target.pointer && target.nullable && !actual.nullable) {
                 auto inner = target;
                 inner.nullable = false;
@@ -308,20 +351,6 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
                 promotion |= (actual.name == "float" || actual.name == "f32") &&
                              (target.name == "double" || target.name == "f64");
                 rank = promotion ? 1 : 2;
-            } else if (classType(actual) && classType(target)) {
-                auto base = typeDecl(actual.name);
-                int distance = 1;
-                std::set<std::string> seen;
-                while (base && seen.insert(base->name).second) {
-                    if (base->base == target.name ||
-                        std::find(base->interfaces.begin(), base->interfaces.end(), target.name) !=
-                            base->interfaces.end()) {
-                        rank = distance;
-                        break;
-                    }
-                    base = typeDecl(base->base);
-                    ++distance;
-                }
             }
             if (rank < 0) {
                 valid = false;
@@ -338,7 +367,7 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
                                 !receiver.constant
                             ? 1
                             : 0);
-        int penalty = d->generics.empty() ? 0 : 1;
+        int penalty = d->generics.empty() && d->extentParameters.empty() ? 0 : 1;
         for (auto p : d->params)
             if (std::find(d->generics.begin(), d->generics.end(), p->type.name) != d->generics.end() &&
                 p->type.arrays.empty() && !p->type.pointer)
@@ -431,26 +460,61 @@ D Emitter::selectOverload(const std::vector<D> &candidates, const std::vector<E>
     if (best.size() == 1)
         return viable[best[0]].resolved;
     std::ostringstream message;
+    auto list = [](std::ostream &out, const auto &items) {
+        bool first = true;
+        for (const auto &item : items) {
+            if (!first)
+                out << ", ";
+            out << item;
+            first = false;
+        }
+    };
     message << (best.empty() ? "no matching overload for '" : "ambiguous call to '")
             << candidates.front()->name << "'; candidates:";
     if (rejectedConstReference)
         message << " cannot bind a mutable reference to a constant";
-    for (auto d : candidates) {
-        message << "\n  " << d->name << "(";
+    if (best.empty() && !undeduced.empty()) {
+        message << " could not infer ";
+        list(message, undeduced);
+        message << ". Supply explicit type arguments.";
+    }
+    std::vector<DiagnosticNote> notes;
+    auto describe = [&](D d, D signature) {
+        std::ostringstream label;
+        label << d->name;
+        if (!signature->resolvedTypeArgs.empty()) {
+            std::vector<std::string> types;
+            for (const auto &type : signature->resolvedTypeArgs)
+                types.push_back(typeName(type));
+            label << "<";
+            list(label, types);
+            label << ">";
+        } else if (!d->generics.empty()) {
+            label << "<";
+            list(label, d->generics);
+            label << ">";
+        }
+        label << "(";
         for (std::size_t i = 0; i < d->params.size(); ++i) {
             if (i)
-                message << ", ";
-            const auto &t = d->params[i]->type;
-            message << (t.constant ? "const " : "") << (t.reference ? "&" : "") << t.name;
-            for (const auto &dimension : t.arrays)
-                message << "[" << dimension << "]";
+                label << ", ";
+            label << typeName(signature->params[i]->type);
         }
-        message << ") at " << d->loc.file << ":" << d->loc.line;
-    }
-    throw Diagnostic(loc, message.str());
+        label << ")";
+        message << "\n  " << label.str() << " at " << d->loc.file << ":" << d->loc.line;
+        notes.push_back({d->nameLoc.file.empty() ? d->loc : d->nameLoc, label.str()});
+    };
+    if (best.empty())
+        for (auto d : candidates)
+            describe(d, d);
+    else
+        for (auto index : best)
+            describe(viable[index].original, viable[index].resolved);
+    throw Diagnostic(loc, message.str(), best.empty() ? "S_NO_MATCHING_OVERLOAD" : "S_AMBIGUOUS_OVERLOAD",
+                     std::move(notes));
 }
 
-D Emitter::resolveCall(E call, bool *extension) {
+D Emitter::resolveCall(E call, bool *extension, const Type *expected) {
     if (call->typeChecked && call->resolved) {
         if (extension)
             *extension = call->resolvedExtension;
@@ -492,8 +556,9 @@ D Emitter::resolveCall(E call, bool *extension) {
             if (count && candidates.empty())
                 throw Diagnostic(call->loc, "an instance method requires an object");
         }
-        if (candidates.empty() && !qualified && parent->kind == Expr::Name && !symbol(parent->text))
-            candidates = visibleFunctions(target->text, parent->text);
+        if (candidates.empty() && !qualified)
+            if (auto import = moduleImport(parent))
+                candidates = visibleFunctions(target->text, import->importQualifier);
         auto key = receiver.name + "." + target->text;
         if (candidates.empty() && !qualified && extensions.contains(key)) {
             candidates = visibleFunctions(extensions[key]->name);
@@ -531,6 +596,6 @@ D Emitter::resolveCall(E call, bool *extension) {
         if (!duplicate)
             unique.push_back(candidate);
     }
-    return selectOverload(unique, arguments, target->typeArgs, receiver, call->loc);
+    return selectOverload(unique, arguments, target->typeArgs, receiver, call->loc, expected);
 }
 } // namespace less

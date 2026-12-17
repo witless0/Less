@@ -1,0 +1,124 @@
+import pulse_courier.simulation;
+import std.testing;
+
+const double step = 1.0 / 60;
+
+test "starting or retrying restores the courier" {
+    Run run;
+    std.testing.expectEqual(run.phase, ready);
+    run.phase = lost;
+    run.integrity = 0;
+    run.packets = 6;
+    run.elapsed = 37;
+    run.recharge = 1.1;
+    startRun(run);
+    std.testing.expectEqual(run.phase, running);
+    std.testing.expectEqual(run.integrity, 3);
+    std.testing.expectEqual(run.packets, 0);
+    std.testing.expectNear(run.elapsed, 0);
+    std.testing.expectNear(run.recharge, 0);
+}
+
+test "diagonal motion keeps the same speed and respects arena bounds" {
+    Run straight;
+    Run diagonal;
+    startRun(straight);
+    startRun(diagonal);
+    advance(straight, step, 1, 0, false);
+    advance(diagonal, step, 1, -1, false);
+    double x = diagonal.x - 80;
+    double y = diagonal.y - gateY;
+    double distance = straight.x - 80;
+    std.testing.expectNear(x * x + y * y, distance * distance);
+    diagonal.x = arenaLeft + playerRadius;
+    diagonal.y = arenaTop + playerRadius;
+    advance(diagonal, step, -1, -1, false);
+    std.testing.expectNear(diagonal.x, arenaLeft + playerRadius);
+    std.testing.expectNear(diagonal.y, arenaTop + playerRadius);
+}
+
+test "a dash uses its starting direction and recharges" {
+    Run run;
+    startRun(run);
+    advance(run, step, 1, 0, true);
+    std.testing.expectNear(run.x, 80 + 620 * step);
+    std.testing.expectNear(run.recharge, dashRecharge);
+    advance(run, step, 0, -1, true);
+    std.testing.expectNear(run.y, gateY);
+    std.testing.expectNear(run.recharge, dashRecharge - step);
+    for (int frame = 0; frame < 80; frame += 1) { advance(run, step, 0, 0, false); }
+    std.testing.expectNear(run.recharge, 0);
+    advance(run, step, 0, 1, true);
+    std.testing.expectNear(run.y, gateY + 620 * step);
+}
+
+test "patrol contact damages the courier and a dash avoids the damage" {
+    Run run;
+    startRun(run);
+    Point contact = patrol(0, step);
+    run.x = contact.x;
+    run.y = contact.y;
+    advance(run, step, 1, 0, true);
+    std.testing.expectEqual(run.integrity, 3);
+    run.dashTime = 0;
+    run.x = contact.x;
+    run.y = contact.y;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.integrity, 2);
+    std.testing.expectNear(run.x, 80);
+    std.testing.expect(run.protection > 0);
+    run.x = contact.x;
+    run.y = contact.y;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.integrity, 2);
+}
+
+test "every packet is collected in order before the exit opens" {
+    Run run;
+    startRun(run);
+    run.protection = 10;
+    run.x = gateX;
+    run.y = gateY;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.phase, running);
+    Point later = packetPosition(1);
+    run.x = later.x;
+    run.y = later.y;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.packets, 0);
+    for (int next = 0; next < packetCount; next += 1) {
+        Point current = packetPosition(next);
+        run.x = current.x;
+        run.y = current.y;
+        advance(run, step, 0, 0, false);
+        std.testing.expectEqual(run.packets, next + 1);
+    }
+    run.x = gateX;
+    run.y = gateY;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.phase, delivered);
+}
+
+test "expired runs stop updating" {
+    Run run;
+    startRun(run);
+    run.elapsed = timeLimit - step / 2;
+    advance(run, step, 0, 0, false);
+    std.testing.expectEqual(run.phase, lost);
+    advance(run, step, 1, 0, true);
+    std.testing.expectNear(run.x, 80);
+    std.testing.expectNear(run.elapsed, timeLimit);
+}
+
+test "a courier can complete the full route using ordinary controls" {
+    Run run;
+    startRun(run);
+    while run.phase == running {
+        Point target = run.packets < packetCount ? packetPosition(run.packets) : Point(gateX + 8, gateY);
+        double dx = target.x - run.x;
+        double dy = target.y - run.y;
+        advance(run, step, dx, dy, dx * dx + dy * dy > 130 * 130);
+    }
+    std.testing.expectEqual(run.phase, delivered);
+    std.testing.expect(run.elapsed < timeLimit);
+}

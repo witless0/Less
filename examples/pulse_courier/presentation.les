@@ -1,0 +1,87 @@
+import std.window;
+import std.math;
+import pulse_courier.simulation;
+
+void diamond(Window& screen, int x, int y, int size, int r, int g, int b) {
+    screen.line(x - size, y, x, y - size, r, g, b);
+    screen.line(x, y - size, x + size, y, r, g, b);
+    screen.line(x + size, y, x, y + size, r, g, b);
+    screen.line(x, y + size, x - size, y, r, g, b);
+}
+
+void banner(Window& screen, string title, string detail, string action) {
+    screen.rect(238, 223, 484, 157, 42, 75, 100);
+    screen.rect(240, 225, 480, 153, 13, 22, 37);
+    screen.text(268, 247, title, 118, 243, 226);
+    screen.text(268, 288, detail, 211, 224, 241);
+    screen.text(268, 338, action, 247, 196, 105);
+}
+
+export void drawRun(Window& screen, Run run, bool paused, double animation) {
+    screen.clear(9, 14, 26);
+    screen.rect(arenaLeft - 1, arenaTop - 1, arenaRight - arenaLeft + 2, arenaBottom - arenaTop + 2, 36, 63, 86);
+    screen.rect(arenaLeft, arenaTop, arenaRight - arenaLeft, arenaBottom - arenaTop, 13, 24, 38);
+    for (int x = arenaLeft + 24; x < arenaRight; x += 24) {
+        screen.line(x, arenaTop + 1, x, arenaBottom - 1, 19, 35, 51);
+    }
+    for (int y = arenaTop + 24; y < arenaBottom; y += 24) {
+        screen.line(arenaLeft + 1, y, arenaRight - 1, y, 19, 35, 51);
+    }
+
+    bool gateOpen = run.packets == packetCount;
+    screen.rect(gateX, gateY - 34, arenaRight - gateX, 68, 22, gateOpen ? 94 : 40, gateOpen ? 98 : 58);
+    screen.line(gateX, gateY - 34, gateX, gateY + 34, 74, gateOpen ? 246 : 83, gateOpen ? 213 : 109);
+    if gateOpen {
+        diamond(screen, gateX - 17, gateY, 10, 109, 251, 215);
+        screen.text(gateX - 70, gateY - 58, "EXIT OPEN", 109, 251, 215);
+    }
+
+    if !gateOpen {
+        Point target = packetPosition(run.packets);
+        int x = target.x as int;
+        int y = target.y as int;
+        int pulse = (5 * (1 + std.math.sin(animation * 5))) as int;
+        screen.circle(x, y, 17 + pulse, 68, 54, 46);
+        diamond(screen, x, y, 16, 255, 195, 102);
+        diamond(screen, x, y, 8, 255, 226, 150);
+        screen.rect(x - 2, y - 2, 5, 5, 255, 240, 188);
+    }
+
+    for (int drone = 0; drone < droneCount(run.packets); drone += 1) {
+        Point location = patrol(drone, run.elapsed);
+        int x = location.x as int;
+        int y = location.y as int;
+        screen.circle(x, y, droneRadius + 6, 77, 35, 63);
+        screen.circle(x, y, droneRadius, 216, 71, 107);
+        screen.rect(x - 7, y - 2, 14, 4, 255, 191, 192);
+    }
+
+    int playerX = run.x as int;
+    int playerY = run.y as int;
+    if run.dashTime > 0 {
+        screen.line(playerX, playerY, (run.x - run.headingX * 39) as int,
+            (run.y - run.headingY * 39) as int, 88, 218, 244);
+    }
+    if run.protection > 0 {
+        screen.circle(playerX, playerY, playerRadius + 5, 54, 102, 138);
+    }
+    screen.circle(playerX, playerY, playerRadius, 95, 233, 225);
+    screen.circle((run.x + run.headingX * 5) as int, (run.y + run.headingY * 5) as int, 3, 236, 255, 251);
+
+    screen.text(32, 23, "PULSE COURIER", 105, 237, 219);
+    screen.text(32, 52, "PACKETS  " + (run.packets as string) + " / " + (packetCount as string), 245, 196, 111);
+    screen.text(306, 52, "TIME  " + (((timeLimit - run.elapsed + 0.999) as int) as string) + "s", 223, 232, 246);
+    screen.text(507, 52, "INTEGRITY", 223, 232, 246);
+    for (int segment = 0; segment < 3; segment += 1) {
+        screen.rect(597 + 15 * segment, 56, 10, 9, segment < run.integrity ? 108 : 39,
+            segment < run.integrity ? 232 : 50, segment < run.integrity ? 210 : 71);
+    }
+    screen.text(719, 52, "DASH", 223, 232, 246);
+    screen.rect(772, 55, 156, 10, 31, 51, 72);
+    screen.rect(772, 55, (156 * (1 - run.recharge / dashRecharge)) as int, 10, 71, 199, 243);
+    screen.text(32, 563, "WASD / ARROWS  Move     SPACE  Dash     P  Pause     ESC  Quit", 164, 187, 213);
+    if run.phase == ready { banner(screen, "COURIER READY", "Collect seven packets and reach the exit before time runs out.", "SPACE  Start"); }
+    else if run.phase == delivered { banner(screen, "DELIVERY COMPLETE", "All seven packets reached the exit.", "SPACE  Play again"); }
+    else if run.phase == lost { banner(screen, "DELIVERY FAILED", "The timer expired or your courier ran out of integrity.", "SPACE  Retry"); }
+    else if paused { banner(screen, "PAUSED", "Your remaining time and dash charge are held.", "P  Resume"); }
+}

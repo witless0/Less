@@ -1,0 +1,122 @@
+import std.math;
+
+export const int screenWidth = 960;
+export const int screenHeight = 600;
+export const int arenaLeft = 32;
+export const int arenaRight = 928;
+export const int arenaTop = 104;
+export const int arenaBottom = 542;
+export const int packetCount = 7;
+export const int playerRadius = 11;
+export const int droneRadius = 16;
+export const int gateX = 904;
+export const int gateY = 322;
+export const double timeLimit = 65;
+export const double dashRecharge = 1.2;
+
+export const int ready = 0;
+export const int running = 1;
+export const int delivered = 2;
+export const int lost = 3;
+
+export struct Point {
+    double x;
+    double y;
+};
+
+export struct Run {
+    double x = 80;
+    double y = gateY;
+    double headingX = 1;
+    double headingY = 0;
+    double elapsed = 0;
+    double dashTime = 0;
+    double recharge = 0;
+    double protection = 0;
+    int integrity = 3;
+    int packets = 0;
+    int phase = ready;
+};
+
+const Point[7] route = {
+    Point(164, 204), Point(442, 163), Point(740, 232), Point(815, 460),
+    Point(533, 469), Point(267, 395), Point(658, 326)
+};
+
+export Point packetPosition(int packet) {
+    return Point(route[packet].x, route[packet].y);
+}
+
+export int droneCount(int packets) {
+    return packets >= 4 ? 3 : 2;
+}
+
+export Point patrol(int drone, double elapsed) {
+    if drone == 0 {
+        return Point(365 + 151 * std.math.sin(elapsed * 1.26), 271 + 85 * std.math.cos(elapsed * 1.7));
+    }
+    if drone == 1 {
+        return Point(679 + 144 * std.math.sin(elapsed * 1.1 + 1.7), 368 + 99 * std.math.cos(elapsed * 1.42));
+    }
+    return Point(483 + 273 * std.math.sin(elapsed * 1.57), 326 + 118 * std.math.cos(elapsed * 1.24));
+}
+
+bool touches(Run run, Point location, double radius) {
+    double x = run.x - location.x;
+    double y = run.y - location.y;
+    return x * x + y * y <= radius * radius;
+}
+
+export void startRun(Run& run) {
+    run = Run();
+    run.phase = running;
+}
+
+export void advance(Run& run, double seconds, double moveX, double moveY, bool dash) {
+    if run.phase != running { return; }
+
+    run.elapsed = std.math.min(timeLimit, run.elapsed + seconds);
+    run.recharge = std.math.max(0, run.recharge - seconds);
+    run.protection = std.math.max(0, run.protection - seconds);
+    double length = std.math.sqrt(moveX * moveX + moveY * moveY);
+    if length > 0 && run.dashTime == 0 {
+        run.headingX = moveX / length;
+        run.headingY = moveY / length;
+    }
+    if dash && run.recharge == 0 {
+        run.dashTime = 0.16;
+        run.recharge = dashRecharge;
+    }
+
+    bool dashing = run.dashTime > 0;
+    if dashing || length > 0 {
+        double distance = (dashing ? 620.0 : 210.0) * seconds;
+        run.x = std.math.clamp(run.x + run.headingX * distance, arenaLeft + playerRadius, arenaRight - playerRadius);
+        run.y = std.math.clamp(run.y + run.headingY * distance, arenaTop + playerRadius, arenaBottom - playerRadius);
+    }
+    run.dashTime = std.math.max(0, run.dashTime - seconds);
+
+    if !dashing && run.protection == 0 {
+        for (int drone = 0; drone < droneCount(run.packets); drone += 1) {
+            if touches(run, patrol(drone, run.elapsed), playerRadius + droneRadius) {
+                run.integrity -= 1;
+                if run.integrity == 0 {
+                    run.phase = lost;
+                    return;
+                }
+                run.x = 80;
+                run.y = gateY;
+                run.protection = 1.25;
+                break;
+            }
+        }
+    }
+    if run.packets < packetCount && touches(run, packetPosition(run.packets), playerRadius + 13) {
+        run.packets += 1;
+    }
+    if run.packets == packetCount && run.x >= gateX && run.y >= gateY - 34 && run.y <= gateY + 34 {
+        run.phase = delivered;
+    } else if run.elapsed >= timeLimit {
+        run.phase = lost;
+    }
+}

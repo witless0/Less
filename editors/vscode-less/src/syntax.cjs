@@ -1,6 +1,6 @@
 'use strict';
 const primitives = new Set('void bool char byte short int long float double string type i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 usize isize var'.split(' '));
-const keywords = new Set(('import from export as extern struct class enum interface exception this super static operator extends implements virtual override final abstract extension public private protected new mut const unsafe inline sizeof alignas packed offsetof if else while for in break continue return switch case default try catch throw throws async await comptime true false null defer test delegate escapes invalidates').split(' '));
+const keywords = new Set(('import from export as extern struct class enum interface exception this super static operator extends implements virtual override final abstract extension public private protected new mut const unsafe inline sizeof alignas packed offsetof if else while for in break continue return switch case default try catch throw throws async await comptime true false null defer test delegate escapes invalidates annotation').split(' '));
 const contextualKeywords = ['get', 'set'];
 const controls = new Set('if else while for return break continue switch case default try catch throw in import from extends implements'.split(' '));
 const modifiers = new Set('export public private protected static virtual override final abstract inline const mut unsafe comptime async packed new'.split(' '));
@@ -29,7 +29,7 @@ function lex(text) {
       i += match ? match[0].length : 1; tokens.push({ kind: 'number', text: text.slice(start, i), start, end: i }); continue;
     }
     // Angle brackets stay separate, so nested generic closings need no destructive backtracking.
-    const op = /^(?:\.\.=|\?\.|\?\?|->|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|\/=|\+\+|--|\.\.)/.exec(text.slice(i));
+    const op = /^(?:\.\.=|\?\.|::|\?\?|->|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|\/=|\+\+|--|\.\.)/.exec(text.slice(i));
     i += op ? op[0].length : 1; tokens.push({ kind: 'punct', text: text.slice(start, i), start, end: i });
   }
   return { tokens, comments, errors };
@@ -60,9 +60,16 @@ function parseType(tokens, start, end = tokens.length) {
     const value=parseType(tokens,key.next+1,end); if(!value || tokens[value.next]?.text!==']') return null;
     i=value.next+1; type={name:'map',args:[key.type,value.type],arrays:[],constant,reference};
   } else {
-    const name = tokens[i]?.text;
+    const relative = tokens[i]?.text === '.';
+    if (relative) i++;
+    let name = tokens[i]?.text;
     if (i >= end || tokens[i]?.kind !== 'id' || controls.has(name) || (keywords.has(name) && !['this', 'super'].includes(name))) return null;
     i++;
+    if (relative) name = '.' + name;
+    while (i + 1 < end && tokens[i]?.text === '.' && tokens[i + 1]?.kind === 'id') {
+      name += '.' + tokens[i + 1].text;
+      i += 2;
+    }
     type = { name, args: [], arrays: [], constant, reference };
     if (tokens[i]?.text === '<') {
       i++;
@@ -111,6 +118,12 @@ function parse(text, uri) {
     const token = tokens[i];
     if ('([{'.includes(token.text)) stack.push(i);
     else if (')]}'.includes(token.text)) {
+      if (token.text === '}' && stack.some(open => tokens[open].text === '{')) {
+        while (tokens[stack.at(-1)].text !== '{') {
+          const missing = tokens[stack.pop()];
+          scanned.errors.push({ start: missing.start, end: missing.end, message: `Missing closing delimiter for '${missing.text}'` });
+        }
+      }
       const open = stack.at(-1);
       if (open !== undefined && '([{'.indexOf(tokens[open].text) === ')]}'.indexOf(token.text)) { stack.pop(); pairs.set(open, i); pairs.set(i, open); }
       else scanned.errors.push({ start: token.start, end: token.end, message: `Unexpected '${token.text}'` });
@@ -147,8 +160,32 @@ function parse(text, uri) {
     return result;
   }
   function scope(begin, end, parent, scopeStart, scopeEnd, access = 'public', abi = '') {
+    const lambdaAt = index => {
+      const closeParams = tokens[index]?.text === '(' ? pairs.get(index) : undefined;
+      if (closeParams === undefined || tokens[closeParams + 1]?.text !== '->' ||
+          tokens[closeParams + 2]?.text !== '{') return index;
+      const body = closeParams + 2, close = pairs.get(body) ?? end;
+      const lambda = { kind: 'lambda', parent, members: [] };
+      const start = tokens[body].end, finish = tokens[close]?.start ?? scopeEnd;
+      for (const parameter of parameters(index, closeParams) || []) {
+        const { name, nameStart, nameEnd, type, mode } = parameter;
+        add({ text: name, start: nameStart, end: nameEnd }, 'parameter', { type, mode }, lambda, start, finish);
+      }
+      scope(body + 1, close, lambda, start, finish);
+      return close;
+    };
     for (let i = begin; i < end;) {
+      const lambdaEnd = lambdaAt(i);
+      if (lambdaEnd !== i) { i = lambdaEnd + 1; continue; }
       const initial = i;
+      const annotations = [];
+      while (tokens[i]?.text === '@' && tokens[i + 1]?.kind === 'id') {
+        i++;
+        let name = tokens[i++];
+        if (tokens[i]?.text === '.' && tokens[i + 1]?.kind === 'id') { i++; name = tokens[i++]; }
+        annotations.push(name.text);
+        if (tokens[i]?.text === '(') i = (pairs.get(i) ?? end) + 1;
+      }
       if (['public', 'private', 'protected'].includes(tokens[i]?.text) && tokens[i + 1]?.text === ':' && tokens[i + 2]?.text === '{') {
         const close = pairs.get(i + 2) ?? end; scope(i + 3, close, parent, scopeStart, scopeEnd, tokens[i].text); i = close + 1; continue;
       }
@@ -183,12 +220,12 @@ function parse(text, uri) {
         const moduleStart = from >= 0 ? from + 1 : first;
         let j = moduleStart, module = '';
         while (j < i && (tokens[j].kind === 'id' || tokens[j].text === '.')) { if (tokens[j].text === 'as') break; module += tokens[j++].text; }
-        const alias = tokens[j]?.text === 'as' ? tokens[j + 1]?.text : from < 0 ? module.split('.').at(-1) : undefined;
+        const alias = tokens[j]?.text === 'as' ? tokens[j + 1]?.text : undefined;
         const names = from >= 0 && tokens[first]?.text === '{' ? tokens.slice(first + 1, from).filter(t => t.kind === 'id').map(t => t.text) : [];
-        imports.push({ module, alias, names, wildcard: tokens[first]?.text === '*', start: declStart, end: tokens[i]?.end ?? text.length, nameStart: tokens[moduleStart]?.start ?? declStart, nameEnd: tokens[j - 1]?.end ?? declStart });
+        imports.push({ module, alias, qualified: from < 0, names, wildcard: tokens[first]?.text === '*', start: declStart, end: tokens[i]?.end ?? text.length, nameStart: tokens[moduleStart]?.start ?? declStart, nameEnd: tokens[j - 1]?.end ?? declStart });
         i++; continue;
       }
-      if (['class', 'struct', 'interface', 'enum', 'exception'].includes(tokens[i]?.text) && tokens[i + 1]?.kind === 'id') {
+      if (['class', 'struct', 'interface', 'enum', 'exception', 'annotation'].includes(tokens[i]?.text) && tokens[i + 1]?.kind === 'id') {
         const keyword = tokens[i++].text, name = tokens[i++]; const generic = typeParams(i); i = generic.next;
         const kind = keyword === 'exception' ? 'struct' : keyword;
         let base = '', interfaces = [];
@@ -198,7 +235,7 @@ function parse(text, uri) {
           i++;
         }
         const open = i, close = pairs.get(open) ?? end;
-        const symbol = add(name, kind, { type: { name: name.text, args: generic.values.map(name => ({ name, arrays: [], args: [] })), arrays: [] }, typeParams: generic.values, modifiers: mods, exported, access: visibility, base, interfaces, bodyStart: tokens[open]?.end, end: tokens[close]?.end ?? text.length }, parent, scopeStart, scopeEnd, declStart);
+        const symbol = add(name, kind, { type: { name: name.text, args: generic.values.map(name => ({ name, arrays: [], args: [] })), arrays: [] }, typeParams: generic.values, modifiers: mods, annotations, exported, access: visibility, base, interfaces, bodyStart: tokens[open]?.end, end: tokens[close]?.end ?? text.length }, parent, scopeStart, scopeEnd, declStart);
         if (tokens[open]?.text === '{') {
           for (const token of generic.names) add(token, 'typeParameter', { type: { name: token.text, args: [], arrays: [] } }, symbol, tokens[open].end, tokens[close]?.start ?? text.length);
           if (kind === 'enum') {
@@ -278,11 +315,11 @@ function parse(text, uri) {
               after = effectsEnd + 1;
             }
           }
-          if (params && ['{', ';'].includes(tokens[after]?.text)) {
+          if (kind !== 'variable' && params && ['{', ';'].includes(tokens[after]?.text)) {
             if (mods.includes('async') && type.name !== 'Task')
               type = { name: 'Task', args: [type], arrays: [] };
             const hasBody = tokens[after].text === '{', bodyClose = hasBody ? pairs.get(after) ?? end : after;
-            const symbol = add(name, kind === 'constructor' ? kind : parent && parent.kind !== 'function' && parent.kind !== 'method' ? 'method' : 'function', { type, params, typeParams: generic.values, modifiers: mods, access: visibility, exported, throwsClause, invalidationStart, errorTypes, nativeSymbol, abi, signatureEnd: tokens[after - 1].end, bodyStart: hasBody ? tokens[after].end : undefined, end: tokens[bodyClose]?.end ?? text.length }, parent, scopeStart, scopeEnd, declStart);
+            const symbol = add(name, kind === 'constructor' ? kind : parent && parent.kind !== 'function' && parent.kind !== 'method' ? 'method' : 'function', { type, params, typeParams: generic.values, modifiers: mods, annotations, access: visibility, exported, throwsClause, invalidationStart, errorTypes, nativeSymbol, abi, signatureEnd: tokens[after - 1].end, bodyStart: hasBody ? tokens[after].end : undefined, end: tokens[bodyClose]?.end ?? text.length }, parent, scopeStart, scopeEnd, declStart);
             if (hasBody) {
               for (const token of generic.names) add(token, 'typeParameter', { type: { name: token.text, args: [], arrays: [] } }, symbol, symbol.start, tokens[bodyClose]?.start ?? text.length);
               for (const parameter of params) add({ text: parameter.name, start: parameter.nameStart, end: parameter.nameEnd }, 'parameter', { type: parameter.type, mode: parameter.mode, access: 'public' }, symbol, tokens[after].end, tokens[bodyClose]?.start ?? text.length);
@@ -304,11 +341,24 @@ function parse(text, uri) {
             if (['(', '[', '{'].includes(tokens[stop].text) && pairs.has(stop)) stop = pairs.get(stop);
             stop++;
           }
-          add(name, kind, { type: { ...type, constant: type.constant || mods.includes('const') }, modifiers: mods, access: visibility, exported, initializer: tokens[next]?.text === '=' ? { start: next + 1, end: stop } : tokens[next]?.text === '(' ? { constructedType: type } : undefined, end: tokens[stop]?.end ?? name.end }, parent, scopeStart, scopeEnd, declStart);
+          if (tokens[next]?.text === '=')
+            for (let part = next + 1; part < stop; part++) part = lambdaAt(part);
+          add(name, kind, { type: { ...type, constant: type.constant || mods.includes('const') }, modifiers: mods, access: visibility, exported, initializer: tokens[next]?.text === '=' ? { start: next + 1, end: stop } : tokens[next]?.text === '(' ? { constructedType: type, constructorOpen: next } : undefined, end: tokens[stop]?.end ?? name.end }, parent, scopeStart, scopeEnd, declStart);
           i = stop + (tokens[stop]?.text === ';' ? 1 : 0); continue;
         }
       }
       i = initial;
+      if (tokens[i]?.text === 'return' && parent?.type?.name === 'var' &&
+          ['function', 'method'].includes(parent.kind)) {
+        let stop = i + 1;
+        while (stop < end && ![';', '}'].includes(tokens[stop].text)) {
+          if (['(', '[', '{'].includes(tokens[stop].text) && pairs.has(stop)) stop = pairs.get(stop);
+          stop++;
+        }
+        (parent.returns ||= []).push({ start: i + 1, end: stop });
+        i = stop + (tokens[stop]?.text === ';' ? 1 : 0);
+        continue;
+      }
       if (tokens[i]?.text === 'catch' && tokens[i + 1]?.text === '(') {
         const closeHeader = pairs.get(i + 1);
         if (closeHeader !== undefined && tokens[closeHeader + 1]?.text === '{') {
@@ -325,11 +375,24 @@ function parse(text, uri) {
         }
       }
       if (tokens[i]?.text === 'for') {
+        const closeHeader = tokens[i + 1]?.text === '(' ? pairs.get(i + 1) : undefined;
+        if (closeHeader !== undefined && tokens[closeHeader + 1]?.text === '{') {
+          const header = split(tokens, i + 2, closeHeader, ';');
+          if (header.length > 1 || tokens[closeHeader - 1]?.text === ';') {
+            const body = closeHeader + 1, close = pairs.get(body) ?? end;
+            const start = tokens[i + 1].end, finish = tokens[close]?.start ?? scopeEnd;
+            for (const [first, last] of split(tokens, ...header[0]))
+              scope(first, last, parent, start, finish, access);
+            scope(body + 1, close, parent, start, finish, access);
+            i = close + 1;
+            continue;
+          }
+        }
         let body = i + 1; while (body < end && tokens[body].text !== '{') body++;
         const inIndex = tokens.findIndex((t, n) => n > i && n < body && t.text === 'in');
         if (inIndex > 0 && tokens[body]?.text === '{') {
           const close = pairs.get(body) ?? end;
-          const names = tokens.slice(i + 1, inIndex).filter(t => t.kind === 'id');
+          const names = tokens.slice(i + 1, inIndex).filter(t => t.kind === 'id' && !['var', 'type'].includes(t.text));
           names.forEach((token, index) => add(token, 'variable', { type: { name: 'var', args: [], arrays: [] }, iteration: { start: inIndex + 1, end: body, index: names.length === 2 && index === 0 }, modifiers: [] }, parent, tokens[body].end, tokens[close]?.start ?? text.length));
         }
       }

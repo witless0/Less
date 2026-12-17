@@ -2,7 +2,7 @@
   "name": "less-language-tools",
   "displayName": "Less Programming Language",
   "description": "IntelliSense, navigation, signatures and diagnostics for the native Less programming language (.les and .lss).",
-  "version": "0.4.0",
+  "version": "0.4.4",
   "publisher": "less-language",
   "private": true,
   "license": "MIT",
@@ -38,7 +38,7 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "test": "node --test test/*.test.cjs",
-    "package": "node scripts/build.cjs && vsce package --no-dependencies --allow-missing-repository -o ../../build/less-language-tools-0.4.0.vsix"
+    "package": "node scripts/build.cjs && vsce package --no-dependencies --allow-missing-repository -o ../../build/"
   },
   "dependencies": { "vscode-languageclient": "^9.0.1", "vscode-languageserver": "^9.0.1", "vscode-languageserver-textdocument": "^1.0.12" },
   "devDependencies": { "@vscode/vsce": "^3.6.0", "esbuild": "^0.25.0" }

@@ -73,8 +73,8 @@ References to container elements can become invalid when elements are removed or
 ## Async and await
 
 ```less
-import std.task;
-import std.http;
+import std.task as task;
+import std.http as http;
 
 struct DownloadError { u32 code; };
 
@@ -113,7 +113,7 @@ A task starts lazily on `start`, `get`, or `await`. An `async int work()` declar
 `task.withTimeoutOr(child, seconds, fallback)` returns the fallback on timeout. For `Task<void>`, `task.completesWithin(child, seconds)` returns `true` on completion and `false` on timeout. Both cancel the timed-out child.
 
 ```less
-import std.task;
+import std.task as task;
 
 async int load() {
     await task.delay(0.01);
@@ -180,7 +180,7 @@ A component method returning `this` returns a reference to the component. Async 
 For game objects whose capabilities change at runtime, use ECS.
 
 ```less
-import std.ecs;
+import std.ecs as ecs;
 
 struct Health { int value; };
 
@@ -208,7 +208,7 @@ Signal calls handlers synchronously on the emitter's thread and borrows the payl
 ## Built-in tests
 
 ```less
-import std.testing;
+import std.testing as testing;
 
 test "addition" {
     testing.expectEqual(2 + 2, 4);

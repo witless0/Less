@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(prefix="less foundation ") as directory:
     path.write_text("""
 import std.integer;
 import std.fixed_stack;
-import std.arena;
-import std.memory;
+import std.arena as arena;
+import std.memory as memory;
 class Widget { int value = 7; };
 struct Point { int x; };
 int readPoint(Point p) { return p.x; }

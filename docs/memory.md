@@ -1,7 +1,7 @@
 # Object storage and lifetimes with `std.memory`
 
 ```less
-import std.memory;
+import std.memory as memory;
 ```
 
 `std.memory` provides aligned allocation and operations that start and end object lifetimes. Its public interface is in `library/std/memory.les`. Construction and destruction use compiler and runtime support while retaining standard syntax for calls, generics, aliases, and `unsafe`.

@@ -1,0 +1,5 @@
+[project]
+entry = "main.lss"
+
+[build]
+output = "build/log-summary.exe"

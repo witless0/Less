@@ -38,7 +38,10 @@ CASES = [
     ("switch", "int main() { int x=2; return switch x { case 1: 7; case 2: 9; default: 0; }; }", 9),
     ("module", "import { answer } from math; int main() { return answer(); }", 42),
     ("module_alias", "import math as m; int main() { return m.answer(); }", 42),
-    ("module_default_alias", "import math; int main() { return math.answer(); }", 42),
+    ("module_relative", "import math; int main() { return .math.answer(); }", 42),
+    ("module_relative_alias", "import math as numbers; int main() { return numbers.answer(); }", 42),
+    ("module_unqualified_class", "import math; int main() { Sample value(42); return value.number; }", 42),
+    ("module_qualified_type", "import math; int main() { .math.Sample value = .math.Sample(42); return value.number; }", 42),
     ("example_core", (ROOT / "examples/core.les").read_text(), 60),
     ("example_ownership", (ROOT / "examples/ownership.les").read_text(), 1),
     ("example_events", (ROOT / "examples/events.les").read_text(), 42),
@@ -92,7 +95,7 @@ CASES = [
     ("string_parameter_slice", 'int read(string text) { var bytes=text[..]; return bytes[1]; } int main() { return read("abc"); }', 98),
     ("string_nullable_parameter", 'int read(string? text) { if text!=null { return text.length() as int; } return 0; } int main() { string? text="abc"; return read(text); }', 3),
     ("string_std_import", 'import std.borrow as borrow; int main() { string text="abc"; if borrow.shared(text,text) { return 0; } return 1; }', 0),
-    ("module_default_dotted_alias", 'import std.borrow; int main() { string text="abc"; if borrow.shared(text,text) { return 0; } return 1; }', 0),
+    ("module_qualified_path", 'import std.borrow; int main() { string text="abc"; if std.borrow.shared(text,text) { return 0; } return 1; }', 0),
     ("as_string_integer", 'int main() { if (42 as string)=="42" && (-17 as string)=="-17" && (0 as string)=="0" { return 0; } return 1; }', 0),
     ("as_string_int64", 'int main() { long n=-9223372036854775807-1; u64 u=0xFFFF_FFFF_FFFF_FFFF; if (n as string)=="-9223372036854775808" && (u as string)=="18446744073709551615" { return 0; } return 1; }', 0),
     ("as_string_float", 'int main() { double n=1.2345678901234567; if (1.5 as string)=="1.5" && (1.25f as string)=="1.25" && (n as string)=="1.2345678901234567" { return 0; } return 1; }', 0),
@@ -120,6 +123,9 @@ CASES = [
     ("list_zero_array", 'int main() { int[0] xs={}; return xs.length() as int; }', 0),
     ("list_trailing_comma", 'int main() { int[] xs={1,2,3,}; return xs[2]; }', 3),
     ("list_expressions", 'int twice(int x) { return x*2; } int main() { int n=7; int[] xs={n,twice(n),n+1}; return xs[0]+xs[1]+xs[2]; }', 29),
+    ("list_inferred", 'T first<T>(T[] values) { return values[0]; } int main() { var xs={7,2,3}; return first(xs); }', 7),
+    ("borrow_after_last_use", 'void grow(int[]& a) { a.pushBack(2); } int main() { int[] a={7}; var view=a[..]; int value=view[0]; grow(a); return value; }', 7),
+    ("field_borrow_after_last_use", 'struct Buffer { int[] values; }; int main() { Buffer b; b.values.pushBack(7); var view=b.values[..]; int value=view[0]; b.values={2}; return value; }', 7),
     ("list_strings", 'int main() { string[] xs={"a","bc"}; xs[0]="hello"; return (xs[0].length()+xs[1].length()) as int; }', 7),
     ("list_bools", 'int main() { bool[] xs={true,false,true}; if xs[0] && !xs[1] && xs[2] { return 0; } return 1; }', 0),
     ("list_bool_references", 'int main() { bool[] xs={true,false}; { var s=xs[..]; s[1]=true; } for value in xs { value=!value; } bool[] copy=xs; copy[0]=true; xs.resize(4); xs.push(true); xs.pop(); if !xs[0] && !xs[1] && !xs[2] && !xs[3] && copy[0] { return 0; } return 1; }', 0),
@@ -157,7 +163,7 @@ NEGATIVE = [
     ("move", "class P { int x; }; int main() { P a; var b=a; return a.x; }", "moved value"),
     ("conditional_move", "class P { int x; }; int main() { P a; if true { var b=a; } return a.x; }", "moved value"),
     ("partial_move", "class P { int x; }; struct S { P p; }; int main() { S s; var p=s.p; return 0; }", "partial moves"),
-    ("borrow_move", "class P { int x; }; int main() { P a; &P r=a; var b=a; return 0; }", "while borrowed"),
+    ("borrow_move", "class P { int x; }; int main() { P a; &P r=a; var b=a; return r.x; }", "while borrowed"),
     ("escape", "int[..] bad() { int[4] a; return a[..]; } int main() { return 0; }", "cannot escape"),
     ("slice_end", "int main() { int[4] a; var s=a[..=]; return 0; }", "explicit end"),
     ("static_member", "static class M { int x; }; int main() { return 0; }", "static or const"),
@@ -172,13 +178,21 @@ NEGATIVE = [
     ("null", "int main() { int n=null; return n; }", ""),
     ("undefined", "int main() { return missing; }", ""),
     ("private_import", "import { secret } from math; int main() { return secret(); }", "does not export"),
-    ("private_default_alias", "import math; int main() { return math.secret(); }", ""),
+    ("private_relative", "import math; int main() { return .math.secret(); }", "does not export"),
+    ("module_removed_implicit_alias", "import math; int main() { return math.answer(); }", "unknown identifier"),
+    ("module_import_spelling_unchanged", "import .math; int main() { return 0; }", "expected identifier"),
+    ("module_removed_short_name", 'import std.borrow; int main() { return borrow.shared("a","a") ? 1 : 0; }', "unknown identifier"),
     ("private_explicit_alias", "import math as m; int main() { return m.secret(); }", ""),
     ("std_missing_module", "import std.missing; int main() { return 0; }", "module not found: std.missing"),
     ("invalid_char", "int main() { char c='ab'; return 0; }", "exactly one byte"),
     ("invalid_escape", r'int main() { string s="\q"; return 0; }', "unknown escape"),
     ("break", "int main() { break; return 0; }", "outside loop"),
     ("resize_borrow", "int main() { int[] a; a.push(1); var s=a[..]; a.push(2); return s[0]; }", "while borrowed"),
+    ("borrow_across_alias", "int main() { int[] a={1}; var view=a[..]; var alias=view; a.pushBack(2); return alias[0]; }", "while borrowed"),
+    ("borrow_across_defer", "int main() { int[] a={1}; var view=a[..]; int n=0; defer { n=view[0]; } a.pushBack(2); return n; }", "while borrowed"),
+    ("borrow_across_mutating_call", "void grow(int[]& a) { a.pushBack(2); } int main() { int[] a={1}; var view=a[..]; grow(a); return view[0]; }", "while borrowed"),
+    ("borrow_field_replacement", "struct Buffer { int[] values; }; int main() { Buffer b; b.values.pushBack(1); var view=b.values[..]; b.values={2}; return view[0]; }", "while borrowed"),
+    ("borrow_field_escape", "struct View { int[..] contents; }; int main() { View v; int[] a={1}; v.contents=a[..]; return v.contents[0]; }", "untracked storage"),
     ("nullable_access", "struct P { int x; }; int main() { P? p=null; return p.x; }", "requires a null check"),
     ("wrong_catch", "struct E { int x; }; struct F { int x; }; int f() throws(F) { throw F(1); } int main() { catch(E e) { return 1; }; return f(); }", "requires a matching catch"),
     ("for_move", "class P { int x; }; int main() { P p; for(int i=0;i<3;i+=1) { var q=p; } return 0; }", "outer owner"),
@@ -205,8 +219,8 @@ NEGATIVE = [
     ("list_too_many", 'int main() { int[2] xs={1,2,3}; return 0; }', "too many initializer elements"),
     ("list_nested_too_many", 'int main() { int[2][2] xs={{1,2,3},{4,5}}; return 0; }', "too many initializer elements"),
     ("list_wrong_type", 'int main() { int[] xs={"bad"}; return 0; }', ""),
-    ("list_scalar", 'int main() { int x={1}; return x; }', "explicit array type"),
-    ("list_inferred", 'int main() { var xs={1,2,3}; return 0; }', "explicit array type"),
+    ("list_scalar", 'int main() { int x={1}; return x; }', "initializer list requires an array type"),
+    ("list_inferred_empty", 'int main() { var xs={}; return 0; }', "explicit array type"),
     ("list_slice", 'int main() { int[..] xs={1,2}; return 0; }', "non-owning slice"),
     ("list_mutable_reference", 'int main() { &int[] xs={1,2}; return 0; }', "mutable reference to a temporary"),
     ("list_missing_brace", 'int main() { int[] xs={1,2; return 0; }', "expected '}'"),
@@ -224,7 +238,8 @@ def run_case(item):
         folder = Path(folder)
         path = folder / "main.les"
         path.write_text(source, encoding="utf-8")
-        (folder / "math.les").write_text("export int answer() { return 42; } int secret() { return 1; }", encoding="utf-8")
+        (folder / "math.les").write_text("export int answer() { return 42; } int secret() { return 1; } "
+                                        "export struct Sample { int number; };", encoding="utf-8")
         (folder / "std").mkdir()
         (folder / "std" / "borrow.les").write_text('export bool shared(string text,const &string original) { unsafe { return text.data()==original.data(); } }', encoding="utf-8")
         output = folder / "program.exe"

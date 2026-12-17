@@ -19,7 +19,7 @@ export struct FixedStack32<T> {
     T? pop() {
         if count == 0 { return null; }
         count -= 1;
-        return core.___extract(slots[count]);
+        return std.internal.core.___extract(slots[count]);
     }
 
     void clear() {

@@ -31,13 +31,14 @@ struct Options {
     std::string backend, optimization = "-O2";
     bool check = false, object = false, tokens = false, keep = false, debug = false;
     bool analyzeJson = false, sourceStdin = false, test = false, allocationStats = false;
-    bool lto = false, llvm = false, incremental = false, execute = false;
+    bool lto = false, llvm = false, incremental = false, execute = false, denyUnsafe = false;
 };
 static void help() {
     std::cout << "Less compiler 0.1.0 (experimental, C++ native backend)\n"
                  "Usage: lessc source.les [-o program.exe] [options]\n"
                  "  -c                    Emit a native object file\n"
                  "  --check               Parse and type-check without linking\n"
+                 "  --deny-unsafe         Reject unsafe blocks and declarations in all loaded Less modules\n"
                  "  --test / test         Build and run isolated test blocks\n"
                  "  --tokens              Print lexer output\n"
                  "  --analyze-json        Analyze source and emit semantic JSON without backend\n"
@@ -97,6 +98,8 @@ static Options options(int argc, char **argv) {
             o.roots.push_back(textPath(a.substr(2)));
         else if (a == "--test" || (a == "test" && o.input.empty()))
             o.test = true;
+        else if (a == "--deny-unsafe")
+            o.denyUnsafe = true;
         else if (a == "--check")
             o.check = true;
         else if (a == "--analyze-json")
@@ -292,8 +295,16 @@ class Loader {
         analysis.sources[pathText(path)] = source;
         Module m{pathText(path), name, Parser(lex(source, pathText(path))).program()};
         for (auto &d : m.declarations)
-            if (d->kind == Decl::Import)
-                load(resolve(d), d->name);
+            if (d->kind == Decl::Import) {
+                const auto dependency = fs::weakly_canonical(resolve(d));
+                const bool sibling = d->name.find('.') == std::string::npos &&
+                                     dependency.parent_path() == path.parent_path();
+                if (!d->wildcard && d->importedNames.empty())
+                    d->importQualifier = d->alias.empty() ? (sibling ? "." : "") + d->name : d->alias;
+                else
+                    d->importQualifier = d->alias;
+                load(dependency, d->name);
+            }
         active.erase(path);
         loaded.insert(path);
         modules.push_back(std::move(m));
@@ -543,7 +554,7 @@ static int buildIncrementally(const Options &opts, const std::string &cpp,
     return status;
 }
 static int buildLLVM(const Options &opts, Analysis &analysis) {
-    auto ir = llvmIR(analysis);
+    auto ir = llvmIR(analysis, opts.optimization != "-O0");
     if (!opts.emitLLVM.empty()) {
         auto destination = fs::absolute(opts.emitLLVM).lexically_normal();
         if (destination == opts.input)
@@ -648,9 +659,9 @@ int compile(int argc, char **argv) {
     Emitter emitter(loader.modules);
     emitter.testMode = opts.test;
     try {
-        SemanticAnalyzer(emitter, analysis).run();
+        SemanticAnalyzer(emitter, analysis, opts.denyUnsafe).run();
     } catch (const Diagnostic &e) {
-        analysis.error(e.location, e.what(), e.code.empty() ? "S_TYPE" : e.code);
+        analysis.error(e.location, e.what(), e.code.empty() ? "S_TYPE" : e.code, {}, 1, e.notes);
         analysis.complete = false;
     }
     auto ir = !analysis.hasErrors() ? typedIR(analysis, !opts.emitIR.empty()) : "";
@@ -661,7 +672,7 @@ int compile(int argc, char **argv) {
                 // in-memory only; editing never launches the native backend.
                 emitter.emit();
             } catch (const Diagnostic &e) {
-                analysis.error(e.location, e.what(), e.code.empty() ? "S_LOWERING" : e.code);
+                analysis.error(e.location, e.what(), e.code.empty() ? "S_LOWERING" : e.code, {}, 1, e.notes);
                 analysis.complete = false;
             }
         }

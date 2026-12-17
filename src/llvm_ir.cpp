@@ -174,6 +174,18 @@ class ScalarEmitter {
             const bool comparison = operation->second.starts_with("icmp");
             if (type != (comparison ? "i1" : "i32"))
                 unsupported(i.loc, i.op + " for " + type);
+            if (operation->second == "pow" && (right.name == "0" || right.name == "1")) {
+                values.emplace(i.result, Value{type, right.name == "0" ? "1" : left.name});
+                return;
+            }
+            if (operation->second == "pow" && (right.name == "2" || right.name == "3")) {
+                const auto square = right.name == "2" ? result : temporary();
+                out << "  " << square << " = mul " << left.typed() << ", " << left.name << '\n';
+                if (right.name == "3")
+                    out << "  " << result << " = mul " << left.typed() << ", " << square << '\n';
+                values.emplace(i.result, Value{type, result});
+                return;
+            }
             static const std::set<std::string> checked{"sdiv", "srem", "shl", "ashr", "pow"};
             if (checked.contains(operation->second)) {
                 arithmetic.insert(operation->second);

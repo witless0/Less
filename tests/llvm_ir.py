@@ -23,12 +23,23 @@ export int adjust(int n) { return twice(n) + 2; }
 """, encoding="utf8")
     source.write_text("""
 import bridge as math;
-import arithmetic;
+import arithmetic as arithmetic;
 int sum(int n) {
     if n <= 0 { return 0; }
     return n + sum(n - 1);
 }
 bool same(int a, int b) { return a == b; }
+int series(int max) {
+    int result = 0;
+    for (int current = 1; current <= max; current++) { result += current; }
+    return result;
+}
+int seriesUntil(int max) {
+    int result = 0;
+    for (int current = 5; current < max; current++) { result += current; }
+    return result;
+}
+int cube(int value) { return value ^ 3; }
 int conditional(int a, int b) {
     return a ? (b ? 1 : 7) : (14 / b);
 }
@@ -52,6 +63,9 @@ int main() {
     if math.adjust(2) != 7 || arithmetic.twice(3) != 7 { return 10; }
     if 008 + 012 != 20 || ((1 << 31) != minimum) || ((-7 >> 1) != -4) { return 11; }
     if (~maximum) != minimum || (2 ^ 31) != minimum || (0 ^ 0) != 1 { return 12; }
+    if series(-10) != 0 || series(0) != 0 || series(50000) != 1250025000 ||
+        series(65536) != -2147450880 || seriesUntil(5) != 0 || seriesUntil(8) != 18 { return 13; }
+    if cube(-3) != -27 || cube(65536) != 0 { return 14; }
     if same(result, sum(4)) { return 7; }
     return 2;
 }
@@ -67,6 +81,8 @@ int main() {
     assert "sdiv i64" in ir and "srem i64" in ir and "call void @abort()" in ir
     assert " = phi i1 " in ir and " = phi i32 " in ir
     assert all(op in ir for op in ("icmp uge i32", "shl i32", "ashr i32", "xor i32"))
+    assert "spin:\n  br label %spin" in ir and "%product = mul i64 %count, %endpoints" in ir
+    assert "  %last = sub i64 %end, 1" in ir
     print("PASS LLVM IR from typed control flow", flush=True)
 
     if shutil.which("clang"):

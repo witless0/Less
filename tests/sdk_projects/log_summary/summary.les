@@ -1,0 +1,13 @@
+import std.array;
+import std.text;
+
+export int? sumMeasurements(string input) {
+    int total = 0;
+    var fields = std.text.split(input, ",");
+    for field in fields {
+        int? measurement = std.text.parseInt(std.text.trim(field));
+        if measurement == null { return null; }
+        total += measurement ?? 0;
+    }
+    return total;
+}

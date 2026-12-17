@@ -14,26 +14,26 @@ import std.math;
 
 int main() {
     bool smoke=false; bool demoShot=false; string capture="";
-    var arguments=system.arguments();
+    var arguments=std.system.arguments();
     int argument=1;
     while argument<(arguments.length() as int) {
         if arguments[argument]=="--help" {
-            console.writeLine("IRON SECTOR - a Less raycasting game");
-            console.writeLine("WASD move, arrows or mouse turn, Shift sprint, LMB/Space fire, E use");
-            console.writeLine("Tab map, P pause, M release/capture mouse, R restart, Escape quit");
-            console.writeLine("Options: --smoke [--fire] [--capture output.ppm]");
+            std.console.writeLine("IRON SECTOR - a Less raycasting game");
+            std.console.writeLine("WASD move, arrows or mouse turn, Shift sprint, LMB/Space fire, E use");
+            std.console.writeLine("Tab map, P pause, M release/capture mouse, R restart, Escape quit");
+            std.console.writeLine("Options: --smoke [--fire] [--capture output.ppm]");
             return 0;
         }else if arguments[argument]=="--smoke" {smoke=true;}
         else if arguments[argument]=="--fire" {demoShot=true;}
         else if arguments[argument]=="--capture" {
             if argument+1>=(arguments.length() as int) {
-                console.writeLine("--capture requires an output filename");return 2;
+                std.console.writeLine("--capture requires an output filename");return 2;
             }
             argument+=1;capture=arguments[argument];
-        }else {console.writeLine("Unknown argument: "+arguments[argument]);return 2;}
+        }else {std.console.writeLine("Unknown argument: "+arguments[argument]);return 2;}
         argument+=1;
     }
-    if demoShot && !smoke {console.writeLine("--fire requires --smoke");return 2;}
+    if demoShot && !smoke {std.console.writeLine("--fire requires --smoke");return 2;}
     # App owns every resource and enforces lifetime order. No game state is global.
     var window=Window(960,600,"IRON SECTOR - Less",!smoke);
     DoomState state; doomReset(state);
@@ -43,7 +43,7 @@ int main() {
     double pendingX=0; double pendingY=0; bool pendingUse=false; bool pendingRestart=false;
     if !smoke {window.captureMouse(true);}
     while window.isOpen() && (!smoke || frames<6) {
-        double started=time.now(); window.poll();
+        double started=std.time.now(); window.poll();
         if window.keyPressed(27) {window.close();break;}
         if window.keyPressed(80) {paused=!paused;window.captureMouse(!paused);}
         if window.keyPressed(77) {window.captureMouse(!window.isMouseCaptured());}
@@ -55,7 +55,7 @@ int main() {
         pendingUse=pendingUse||input.use; pendingRestart=pendingRestart||input.restart;
         bool active=smoke || (window.hasFocus()&&!paused);
         double elapsed=clock.tick();
-        if !smoke && frames>2 && elapsed>0.00001 {fps=math.lerp(fps,1/elapsed,0.08);}
+        if !smoke && frames>2 && elapsed>0.00001 {fps=std.math.lerp(fps,1/elapsed,0.08);}
         int ticks=0;
         if smoke {
             DoomControls scripted;
@@ -77,19 +77,19 @@ int main() {
         }
         # Freeze the current snapshot while paused/dead. Cycling interpolation
         # alpha on an unchanged previous/current pair would make the camera jitter.
-        double alpha=smoke || !active || state.phase!=DOOM_PLAYING?1:math.min(1,clock.alpha());
+        double alpha=smoke || !active || state.phase!=DOOM_PLAYING?1:std.math.min(1,clock.alpha());
         doomRender(frame,state,alpha,window.keyDown(9)||smoke,!active,fps);
         # Letterboxing preserves square logical pixels when the user resizes the
         # window. GDI performs one nearest-neighbor transfer of the complete frame.
-        int width=math.min(window.width(),window.height()*1.6) as int;
+        int width=std.math.min(window.width(),window.height()*1.6) as int;
         int height=(width/1.6) as int;
         window.clear(0,0,0);
         window.blit(frame.pixels,DOOM_WIDTH,DOOM_HEIGHT,(window.width()-width)/2,(window.height()-height)/2,width,height);
         window.present(); frames+=1;
-        if !smoke {time.sleep(math.max(0,1.0/120-(time.now()-started)));}
+        if !smoke {std.time.sleep(std.math.max(0,1.0/120-(std.time.now()-started)));}
     }
     window.captureMouse(false);
-    if capture!="" && !frame.savePPM(capture) {console.writeLine("Could not save capture");return 1;}
-    if smoke {console.writeLine("IRON SECTOR smoke: "+(frames as string)+" frames, "+(state.enemies.length() as string)+" actors");}
+    if capture!="" && !frame.savePPM(capture) {std.console.writeLine("Could not save capture");return 1;}
+    if smoke {std.console.writeLine("IRON SECTOR smoke: "+(frames as string)+" frames, "+(state.enemies.length() as string)+" actors");}
     return 0;
 }

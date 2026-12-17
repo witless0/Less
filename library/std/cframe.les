@@ -29,7 +29,7 @@ export struct CFrame {
     }
     CFrame(float x, float y, float z, float qx, float qy, float qz, float qw) {
         position = Vector3<float>(x,y,z);
-        float length = math.sqrt(qx*qx+qy*qy+qz*qz+qw*qw) as float;
+        float length = std.math.sqrt(qx*qx+qy*qy+qz*qz+qw*qw) as float;
         if length > 0 {
             qx /= length; qy /= length; qz /= length; qw /= length;
             right = Vector3<float>(1-2*(qy*qy+qz*qz), 2*(qx*qy+qz*qw), 2*(qx*qz-qy*qw));
@@ -60,7 +60,7 @@ export struct CFrame {
         var z = direction.unit() * -1.0f;
         var x = upVector.cross(z);
         if x.length() < 0.000001f {
-            var fallback = math.abs(z.y) < 0.99 ? Vector3<float>(0,1,0) : Vector3<float>(1,0,0);
+            var fallback = std.math.abs(z.y) < 0.99 ? Vector3<float>(0,1,0) : Vector3<float>(1,0,0);
             x = fallback.cross(z);
         }
         x = x.unit();
@@ -71,17 +71,17 @@ export struct CFrame {
     }
     static CFrame fromAxisAngle(Vector3<float> axis, float angle) {
         if axis.length() == 0 { return CFrame(); }
-        var a=axis.unit(); float s=math.sin(angle*0.5f) as float;
-        return CFrame(0,0,0,a.x*s,a.y*s,a.z*s,math.cos(angle*0.5f) as float);
+        var a=axis.unit(); float s=std.math.sin(angle*0.5f) as float;
+        return CFrame(0,0,0,a.x*s,a.y*s,a.z*s,std.math.cos(angle*0.5f) as float);
     }
     static CFrame fromRotationBetweenVectors(Vector3<float> source, Vector3<float> target) {
         if source.length()==0 || target.length()==0 {return CFrame();}
-        var a=source.unit(); var b=target.unit(); double dot=math.clamp(a.dot(b),-1,1);
+        var a=source.unit(); var b=target.unit(); double dot=std.math.clamp(a.dot(b),-1,1);
         if dot>0.999999 {return CFrame();}
         if dot< -0.999999 {
             var axis=a.cross(Vector3<float>(1,0,0));
             if axis.length()<0.00001f {axis=a.cross(Vector3<float>(0,1,0));}
-            return CFrame.fromAxisAngle(axis,math.pi as float);
+            return CFrame.fromAxisAngle(axis,std.math.pi as float);
         }
         var axis=a.cross(b);return CFrame(0,0,0,axis.x,axis.y,axis.z,(1+dot) as float);
     }
@@ -136,18 +136,18 @@ export struct CFrame {
     private FrameQuaternion quaternion() const {
         double trace=right.x+up.y+back.z;
         if trace>0 {
-            double s=math.sqrt(trace+1)*2;
+            double s=std.math.sqrt(trace+1)*2;
             return FrameQuaternion((up.z-back.y)/s,(back.x-right.z)/s,(right.y-up.x)/s,s/4);
         }
         if right.x>up.y && right.x>back.z {
-            double s=math.sqrt(1+right.x-up.y-back.z)*2;
+            double s=std.math.sqrt(1+right.x-up.y-back.z)*2;
             return FrameQuaternion(s/4,(up.x+right.y)/s,(back.x+right.z)/s,(up.z-back.y)/s);
         }
         if up.y>back.z {
-            double s=math.sqrt(1+up.y-right.x-back.z)*2;
+            double s=std.math.sqrt(1+up.y-right.x-back.z)*2;
             return FrameQuaternion((up.x+right.y)/s,s/4,(back.y+up.z)/s,(back.x-right.z)/s);
         }
-        double s=math.sqrt(1+back.z-right.x-up.y)*2;
+        double s=std.math.sqrt(1+back.z-right.x-up.y)*2;
         return FrameQuaternion((back.x+right.z)/s,(back.y+up.z)/s,s/4,(right.y-up.x)/s);
     }
     CFrame Lerp(CFrame goal,float alpha) const {
@@ -156,8 +156,8 @@ export struct CFrame {
         if dot<0 { b.x=-b.x; b.y=-b.y; b.z=-b.z; b.w=-b.w; dot=-dot; }
         double wa=1-alpha; double wb=alpha;
         if dot<0.9995 {
-            double angle=math.acos(math.clamp(dot,-1,1)); double divisor=math.sin(angle);
-            wa=math.sin((1-alpha)*angle)/divisor; wb=math.sin(alpha*angle)/divisor;
+            double angle=std.math.acos(std.math.clamp(dot,-1,1)); double divisor=std.math.sin(angle);
+            wa=std.math.sin((1-alpha)*angle)/divisor; wb=std.math.sin(alpha*angle)/divisor;
         }
         var p=position.lerp(goal.position,alpha);
         return CFrame(p.x,p.y,p.z,(a.x*wa+b.x*wb) as float,(a.y*wa+b.y*wb) as float,
@@ -173,43 +173,43 @@ export struct CFrame {
     (Vector3<float>,float) ToAxisAngle() const {
         var q=quaternion();
         if q.w<0 {q.x=-q.x;q.y=-q.y;q.z=-q.z;q.w=-q.w;}
-        double angle=2*math.acos(math.clamp(q.w,-1,1));
-        double s=math.sqrt(math.max(0,1-q.w*q.w));
+        double angle=2*std.math.acos(std.math.clamp(q.w,-1,1));
+        double s=std.math.sqrt(std.math.max(0,1-q.w*q.w));
         if s<0.000001 { return (Vector3<float>(1,0,0),0.0f); }
         return (Vector3<float>((q.x/s) as float,(q.y/s) as float,(q.z/s) as float),angle as float);
     }
     (float,float,float) ToEulerAnglesXYZ() const {
-        double y=math.asin(math.clamp(back.x,-1,1));
-        if math.abs(math.cos(y))>0.000001 { return (math.atan2(-back.y,back.z) as float,y as float,math.atan2(-up.x,right.x) as float); }
-        return (math.atan2(up.z,up.y) as float,y as float,0.0f);
+        double y=std.math.asin(std.math.clamp(back.x,-1,1));
+        if std.math.abs(std.math.cos(y))>0.000001 { return (std.math.atan2(-back.y,back.z) as float,y as float,std.math.atan2(-up.x,right.x) as float); }
+        return (std.math.atan2(up.z,up.y) as float,y as float,0.0f);
     }
     (float,float,float) ToOrientation() const {
-        double x=math.asin(math.clamp(-back.y,-1,1));
-        if math.abs(math.cos(x))>0.000001 { return (x as float,math.atan2(back.x,back.z) as float,math.atan2(right.y,up.y) as float); }
-        return (x as float,math.atan2(-right.z,right.x) as float,0.0f);
+        double x=std.math.asin(std.math.clamp(-back.y,-1,1));
+        if std.math.abs(std.math.cos(x))>0.000001 { return (x as float,std.math.atan2(back.x,back.z) as float,std.math.atan2(right.y,up.y) as float); }
+        return (x as float,std.math.atan2(-right.z,right.x) as float,0.0f);
     }
     (float,float,float) ToEulerAnglesYXZ() const { return ToOrientation(); }
     float AngleBetween(CFrame other) const {
         var a=quaternion(); var b=other.quaternion();
-        return (2*math.acos(math.clamp(math.abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w),0,1))) as float;
+        return (2*std.math.acos(std.math.clamp(std.math.abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w),0,1))) as float;
     }
     # Euler extraction: three.js rotation-matrix formulas; see THIRD_PARTY_NOTICES.md.
     (float,float,float) ToEulerAngles(RotationOrder order=RotationOrder.XYZ) const {
         return switch order {
             case RotationOrder.XYZ: ToEulerAnglesXYZ();
             case RotationOrder.YXZ: ToOrientation();
-            case RotationOrder.ZXY: math.abs(up.z)<0.9999999 ?
-                (math.asin(math.clamp(up.z,-1,1)) as float, math.atan2(-right.z,back.z) as float, math.atan2(-up.x,up.y) as float) :
-                (math.asin(math.clamp(up.z,-1,1)) as float,0.0f,math.atan2(right.y,right.x) as float);
-            case RotationOrder.ZYX: math.abs(right.z)<0.9999999 ?
-                (math.atan2(up.z,back.z) as float,math.asin(math.clamp(-right.z,-1,1)) as float,math.atan2(right.y,right.x) as float) :
-                (0.0f,math.asin(math.clamp(-right.z,-1,1)) as float,math.atan2(-up.x,up.y) as float);
-            case RotationOrder.YZX: math.abs(right.y)<0.9999999 ?
-                (math.atan2(-back.y,up.y) as float,math.atan2(-right.z,right.x) as float,math.asin(math.clamp(right.y,-1,1)) as float) :
-                (0.0f,math.atan2(back.x,back.z) as float,math.asin(math.clamp(right.y,-1,1)) as float);
-            case RotationOrder.XZY: math.abs(up.x)<0.9999999 ?
-                (math.atan2(up.z,up.y) as float,math.atan2(back.x,right.x) as float,math.asin(math.clamp(-up.x,-1,1)) as float) :
-                (math.atan2(-back.y,back.z) as float,0.0f,math.asin(math.clamp(-up.x,-1,1)) as float);
+            case RotationOrder.ZXY: std.math.abs(up.z)<0.9999999 ?
+                (std.math.asin(std.math.clamp(up.z,-1,1)) as float, std.math.atan2(-right.z,back.z) as float, std.math.atan2(-up.x,up.y) as float) :
+                (std.math.asin(std.math.clamp(up.z,-1,1)) as float,0.0f,std.math.atan2(right.y,right.x) as float);
+            case RotationOrder.ZYX: std.math.abs(right.z)<0.9999999 ?
+                (std.math.atan2(up.z,back.z) as float,std.math.asin(std.math.clamp(-right.z,-1,1)) as float,std.math.atan2(right.y,right.x) as float) :
+                (0.0f,std.math.asin(std.math.clamp(-right.z,-1,1)) as float,std.math.atan2(-up.x,up.y) as float);
+            case RotationOrder.YZX: std.math.abs(right.y)<0.9999999 ?
+                (std.math.atan2(-back.y,up.y) as float,std.math.atan2(-right.z,right.x) as float,std.math.asin(std.math.clamp(right.y,-1,1)) as float) :
+                (0.0f,std.math.atan2(back.x,back.z) as float,std.math.asin(std.math.clamp(right.y,-1,1)) as float);
+            case RotationOrder.XZY: std.math.abs(up.x)<0.9999999 ?
+                (std.math.atan2(up.z,up.y) as float,std.math.atan2(back.x,right.x) as float,std.math.asin(std.math.clamp(-up.x,-1,1)) as float) :
+                (std.math.atan2(-back.y,back.z) as float,0.0f,std.math.asin(std.math.clamp(-up.x,-1,1)) as float);
         };
     }
 

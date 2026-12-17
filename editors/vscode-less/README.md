@@ -4,12 +4,12 @@ Less language support for VS Code. The extension runs a separate language server
 
 ## Installation
 
-Build the VSIX by following the Development section. The package is written to `build/less-language-tools-0.4.0.vsix` at the repository root.
+Build the VSIX by following the Development section. The package is written to `build/less-language-tools-0.4.4.vsix` at the repository root.
 
 From the repository root, run the following command.
 
 ```powershell
-code --install-extension build/less-language-tools-0.4.0.vsix
+code --install-extension build/less-language-tools-0.4.4.vsix
 ```
 
 You can also run **Extensions: Install from VSIX…** from the Command Palette (`Ctrl+Shift+P`). Open a `.les` file and look for **Less (Programming Language)** in the status bar. Run **Developer: Reload Window** if needed.

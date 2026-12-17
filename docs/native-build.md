@@ -69,6 +69,10 @@ For `int` and `i32`, the backend supports `~`, `<<`, `>>`, and integer exponenti
 
 Scalar expressions support nested `?:` and short-circuit `&&` and `||`. The IR records predecessor blocks for merged values, and LLVM evaluates only the selected branch.
 
+With optimization enabled, the LLVM backend recognizes a scalar summation loop with a nonnegative constant start, a unit increment, and no side effects beyond the sum. It calculates the result in `i64` and truncates to `i32`. For an inclusive `INT_MAX` bound, it preserves the original `int` loop's nontermination. `-O0` keeps the loop.
+
+`--deny-unsafe` rejects explicit `unsafe` blocks, expressions, and declarations in all loaded Less modules, including libraries that use native operations.
+
 Scalar functions can span multiple `.les` and `.lss` modules. The backend supports ordinary, selective, and qualified imports and aliases for scalar declarations. It emits one LLVM file for the loaded modules. Strings, classes, and static storage still require GCC.
 
 ## Linking C libraries
@@ -113,4 +117,4 @@ gcc -std=c11 -c native.c -o build/native.o
 build/lessc.exe run main.lss --link build/native.o -o build/main.exe
 ```
 
-In Less, load the bindings with `import native;`. The generator prefixes the Less name with `__` and uses `as` to keep the original C symbol. `--bare-names` retains the old output format. Call exported functions through the module name or an ordinary import. The generator uses Clang for Windows x64 and supports fixed-width scalar types, one level of pointers, and `typedef` chains. Pointer calls require `unsafe`.
+In Less, load the bindings with `import native as native;`. The generator prefixes the Less name with `__` and uses `as` to keep the original C symbol. `--bare-names` retains the old output format. Call exported functions through the module name or an ordinary import. The generator uses Clang for Windows x64 and supports fixed-width scalar types, one level of pointers, and `typedef` chains. Pointer calls require `unsafe`.

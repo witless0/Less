@@ -3,15 +3,15 @@ import std.console;
 
 int main() {
     uString message("Привет, мир! 🚀");
-    console.writeLine(message);
-    console.writeLine($"Bytes: {message.byteCount()}, code points: {message.codePointCount()}");
+    std.console.writeLine(message);
+    std.console.writeLine($"Bytes: {message.byteCount()}, code points: {message.codePointCount()}");
 
     uString? word = message.substring(8, 3);
-    if word != null { console.writeLine(word); }
+    if word != null { std.console.writeLine(word); }
 
-    console.write("Enter your name: ");
-    uString name = console.readUnicode();
-    if console.eof() && name.empty() { return 0; }
-    console.writeLine($"Hello, {name}!");
+    std.console.write("Enter your name: ");
+    uString name = std.console.readUnicode();
+    if std.console.eof() && name.empty() { return 0; }
+    std.console.writeLine($"Hello, {name}!");
     return 0;
 }

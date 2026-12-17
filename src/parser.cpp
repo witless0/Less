@@ -1,7 +1,23 @@
 #include "compiler.hpp"
+#include <charconv>
 #include <algorithm>
 
 namespace less {
+bool inferredExtent(std::string_view dimension) {
+    return dimension == "_" || dimension.starts_with("__lr_extent_");
+}
+static void inferVariableExtent(D declaration) {
+    auto &dimensions = declaration->type.arrays;
+    const auto count = std::count(dimensions.begin(), dimensions.end(), "_");
+    if (!count)
+        return;
+    if (count != 1 || dimensions.back() != "_" || declaration->type.reference)
+        throw Diagnostic(declaration->loc, "only the outer extent of an owning array can be inferred");
+    if (!declaration->initializer || declaration->initializer->kind != Expr::InitializerList ||
+        declaration->initializer->children.empty())
+        throw Diagnostic(declaration->loc, "T[_] requires a nonempty initializer list", "S_ARRAY_EXTENT");
+    dimensions.back() = std::to_string(declaration->initializer->children.size());
+}
 const Token &Parser::peek(std::size_t ahead) const {
     return tokens[std::min(pos + ahead, tokens.size() - 1)];
 }
@@ -104,11 +120,18 @@ Type Parser::type(bool allowPostfixReference) {
             "void",   "bool", "char", "byte",  "short", "int", "long", "float", "double",
             "string", "type", "i8",   "i16",   "i32",   "i64", "u8",   "u16",   "u32",
             "u64",    "f32",  "f64",  "usize", "isize", "var", "this"};
+        const bool local = accept(".");
         if (peek().kind != TokenKind::Name || (!basic.contains(peek().text) && reserved(peek().text)))
             fail("expected type");
         auto typeToken = take();
-        t.name = typeToken.text;
+        t.name = (local ? "." : "") + typeToken.text;
         t.loc = typeToken.loc;
+        while (at(".") && peek(1).kind == TokenKind::Name) {
+            take();
+            auto part = identifier();
+            t.name += "." + part.text;
+            t.loc = part.loc;
+        }
         if (at("<"))
             t.args = typeArguments();
     }
@@ -120,10 +143,24 @@ Type Parser::type(bool allowPostfixReference) {
         std::string dimension;
         if (accept(".."))
             dimension = "..";
+        else if (accept("_"))
+            dimension = "_";
         else if (!at("]")) {
             if (peek().kind != TokenKind::Number)
                 fail("fixed array length must be an integer literal");
-            dimension = take().text;
+            auto literal = take();
+            auto digits = literal.text;
+            std::erase(digits, '_');
+            int base = 10;
+            if (digits.starts_with("0x") || digits.starts_with("0b")) {
+                base = digits[1] == 'x' ? 16 : 2;
+                digits.erase(0, 2);
+            }
+            std::uint64_t size = 0;
+            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), size, base);
+            if (end != digits.data() + digits.size() || error != std::errc{})
+                throw Diagnostic(literal.loc, "fixed array length must be a nonnegative integer", "S_ARRAY_EXTENT");
+            dimension = std::to_string(size);
         }
         expect("]");
         t.arrays.push_back(dimension);
@@ -180,6 +217,9 @@ std::vector<D> Parser::parameters() {
             auto p = std::make_shared<Decl>();
             p->kind = Decl::Variable;
             p->loc = peek().loc;
+            p->annotations = annotations();
+            if (!p->annotations.empty())
+                p->modifiers.push_back("__parameter_annotation");
             if (accept("escapes"))
                 p->modifiers.push_back("escapes");
             if (accept("new"))
@@ -197,10 +237,26 @@ std::vector<D> Parser::parameters() {
     expect(")");
     return params;
 }
+std::vector<AnnotationUse> Parser::annotations() {
+    std::vector<AnnotationUse> result;
+    while (accept("@")) {
+        auto name = identifier();
+        AnnotationUse use{name.loc, name.text, "", {}, {}, {}};
+        if (accept(".")) {
+            use.qualifier = use.name;
+            use.name = identifier().text;
+        }
+        if (accept("("))
+            use.arguments = arguments();
+        result.push_back(std::move(use));
+    }
+    return result;
+}
 D Parser::declaration(const std::string &enclosing, bool cAbi) {
     auto d = std::make_shared<Decl>();
     d->owner = enclosing;
     d->loc = peek().loc;
+    d->annotations = annotations();
     if (accept("test")) {
         if (!enclosing.empty())
             fail("test declarations must be at module scope");
@@ -218,6 +274,36 @@ D Parser::declaration(const std::string &enclosing, bool cAbi) {
     }
     d->modifiers = modifiers();
     d->exported = d->has("export");
+    if (accept("annotation")) {
+        if (!enclosing.empty() || cAbi)
+            fail("annotation declarations require module scope");
+        d->kind = Decl::Struct;
+        d->modifiers.push_back("__annotation");
+        auto name = identifier();
+        d->name = name.text;
+        d->nameLoc = name.loc;
+        if (accept("targets")) {
+            expect("(");
+            do {
+                static const std::set<std::string> targets = {
+                    "function", "method", "field", "type", "variable", "parameter", "constructor", "annotation"};
+                auto target = take();
+                if (!targets.contains(target.text))
+                    throw Diagnostic(target.loc, "unknown annotation target '" + target.text + "'");
+                d->annotationTargets.push_back(target.text);
+            } while (accept(","));
+            expect(")");
+        }
+        expect("{");
+        while (!at("}")) {
+            auto field = variable();
+            field->owner = d->name;
+            d->members.push_back(field);
+        }
+        expect("}");
+        accept(";");
+        return d;
+    }
     if (accept("delegate")) {
         if (enclosing.empty())
             fail("delegate requires a class or struct");
@@ -552,6 +638,19 @@ D Parser::declaration(const std::string &enclosing, bool cAbi) {
         }
         if (function) {
             d->kind = Decl::Function;
+            for (auto parameter : d->params)
+                for (auto &dimension : parameter->type.arrays)
+                    if (dimension == "_") {
+                        if (cAbi || parameter->initializer || parameter->has("new") ||
+                            parameter->type.pointer || parameter->type.nullable ||
+                            d->has("virtual") || d->has("override") || d->has("abstract"))
+                            throw Diagnostic(parameter->loc, "this parameter cannot infer a fixed array extent",
+                                             "S_ARRAY_EXTENT");
+                        dimension = "__lr_extent_" + std::to_string(d->extentParameters.size());
+                        d->extentParameters.push_back(dimension);
+                        if (!parameter->type.reference)
+                            parameter->type.reference = parameter->type.constant = true;
+                    }
             if (unsafeDeclaration)
                 d->modifiers.push_back("unsafe");
             if (!ownedThis && d->type.name == "this" && !d->type.reference && !d->type.pointer && !d->type.nullable &&
@@ -616,6 +715,7 @@ D Parser::declaration(const std::string &enclosing, bool cAbi) {
     d->kind = Decl::Variable;
     if (accept("="))
         d->initializer = expression();
+    inferVariableExtent(d);
     expect(";");
     return d;
 }
@@ -623,6 +723,7 @@ D Parser::variable(bool semicolon) {
     auto d = std::make_shared<Decl>();
     d->kind = Decl::Variable;
     d->loc = peek().loc;
+    d->annotations = annotations();
     d->modifiers = modifiers();
     bool inferred = (d->has("const") || d->has("mut")) && peek().kind == TokenKind::Name &&
                     (peek(1).text == "=" || peek(1).text == ";");
@@ -641,11 +742,14 @@ D Parser::variable(bool semicolon) {
         d->initializer = expression();
     else if (accept("("))
         d->constructorArgs = arguments();
+    inferVariableExtent(d);
     if (semicolon)
         expect(";");
     return d;
 }
 bool Parser::looksLikeVariable() {
+    if (at("@"))
+        return true;
     if (at("var") || at("const") || at("mut") || at("static"))
         return true;
     auto save = pos;
@@ -749,7 +853,7 @@ S Parser::statement() {
         if (accept("(")) {
             int depth = 1;
             while (peek().kind != TokenKind::End && depth) {
-                if (at(";")) {
+                if (depth == 1 && at(";")) {
                     collection = false;
                     break;
                 }
@@ -794,20 +898,28 @@ S Parser::statement() {
         }
         s->kind = Statement::ForEach;
         bool paren = accept("(");
+        s->typeIteration = accept("type");
+        if (!s->typeIteration)
+            accept("var");
         {
             auto token = identifier();
             s->names.push_back(token.text);
             s->nameLocations.push_back(token.loc);
         }
         while (accept(",")) {
+            if (s->typeIteration)
+                fail("a type loop binds exactly one type");
             auto token = identifier();
             s->names.push_back(token.text);
             s->nameLocations.push_back(token.loc);
         }
-        if (paren)
+        const bool parenthesizedLoop = paren && at("in");
+        if (paren && !parenthesizedLoop)
             expect(")");
         expect("in");
         s->expressions.push_back(expression());
+        if (parenthesizedLoop)
+            expect(")");
         s->children.push_back(block());
         return s;
     }
@@ -992,6 +1104,11 @@ E Parser::primary() {
     auto t = peek();
     auto n = std::make_shared<Expr>();
     n->loc = t.loc;
+    if (accept(".")) {
+        n->kind = Expr::Name;
+        n->text = "." + identifier().text;
+        return n;
+    }
     if (accept("{")) {
         n->kind = Expr::InitializerList;
         n->children = arguments("}");
@@ -1110,7 +1227,7 @@ E Parser::primary() {
             auto savedSplits = splitTokens.size();
             try {
                 n->typeArgs = typeArguments();
-                if (!at("(") && !at(".")) {
+                if (!at("(") && !at(".") && !at("::")) {
                     rewind(save, savedSplits);
                     n->typeArgs.clear();
                 }
@@ -1132,9 +1249,11 @@ E Parser::postfix(E left) {
             n->kind = Expr::Call;
             auto args = arguments();
             n->children.insert(n->children.end(), args.begin(), args.end());
-        } else if (at(".") || at("?.")) {
+        } else if (at(".") || at("?.") || at("::")) {
             n->kind = Expr::Member;
-            n->flag = take().text == "?.";
+            const auto separator = take().text;
+            n->flag = separator == "?.";
+            n->scopeAccess = separator == "::";
             if (peek().kind == TokenKind::Number)
                 n->text = take().text;
             else {
@@ -1147,7 +1266,7 @@ E Parser::postfix(E left) {
                 auto savedSplits = splitTokens.size();
                 try {
                     n->typeArgs = typeArguments();
-                    if (!at("(") && !at(".")) {
+                    if (!at("(") && !at(".") && !at("::")) {
                         rewind(save, savedSplits);
                         n->typeArgs.clear();
                     }

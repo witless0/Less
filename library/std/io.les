@@ -41,8 +41,8 @@ export string readTextChecked(string path, usize maxBytes = 16777216) throws (Fi
 # The worker owns its input, so cancelling the waiting task cannot invalidate it.
 export async string readTextAsync(new string path, usize maxBytes = 16777216)
     throws (FileNotFound, FileReadError) {
-    var worker = core.___background<IOResult>([new path, new maxBytes]() -> readTextResult(path, maxBytes));
-    while !worker.___ready() { await task.delay(0.001); }
+    var worker = std.internal.core.___background<IOResult>([new path, new maxBytes]() -> readTextResult(path, maxBytes));
+    while !worker.___ready() { await std.task.delay(0.001); }
     return checkedText(path, worker.___get());
 }
 export IOResult writeText(string path,string text,bool append=false){
@@ -53,15 +53,15 @@ export IOResult writeText(string path,string text,bool append=false){
 }
 
 export async void writeTextAsync(new string path, new string text, bool append = false) throws FileWriteError {
-    var worker = core.___background<IOResult>([new path, new text, new append]() -> writeText(path, text, append));
-    while !worker.___ready() { await task.delay(0.001); }
+    var worker = std.internal.core.___background<IOResult>([new path, new text, new append]() -> writeText(path, text, append));
+    while !worker.___ready() { await std.task.delay(0.001); }
     var result = worker.___get();
     if !result.ok { throw FileWriteError(path, result.error); }
 }
-export bool exists(string path){return platform.___fsExists(path);}
-export bool isDirectory(string path){return platform.___fsDirectory(path);}
-export bool createDirectories(string path){return platform.___fsCreateDirectories(path);}
-export bool remove(string path){return platform.___fsRemove(path);}
-export long fileSize(string path){return platform.___fsSize(path);}
-export string[] listDirectory(string path){return platform.___fsList(path);}
-export bool rename(string fromPath,string toPath){return platform.___fsRename(fromPath,toPath);}
+export bool exists(string path){return std.internal.platform.___fsExists(path);}
+export bool isDirectory(string path){return std.internal.platform.___fsDirectory(path);}
+export bool createDirectories(string path){return std.internal.platform.___fsCreateDirectories(path);}
+export bool remove(string path){return std.internal.platform.___fsRemove(path);}
+export long fileSize(string path){return std.internal.platform.___fsSize(path);}
+export string[] listDirectory(string path){return std.internal.platform.___fsList(path);}
+export bool rename(string fromPath,string toPath){return std.internal.platform.___fsRename(fromPath,toPath);}

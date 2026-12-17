@@ -29,11 +29,45 @@ exports.run = async () => {
     const definition = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, doc.positionAt(text.indexOf('items.push') + 2));
     assert.ok(definition.length); assert.equal((definition[0].uri || definition[0].targetUri).toString(), uri.toString()); checks.push('definition URI');
     const references = await vscode.commands.executeCommand('vscode.executeReferenceProvider', uri, doc.positionAt(text.indexOf('items.push') + 2)); assert.ok(references.length >= 2); checks.push('references');
+    const windowProbe = await vscode.workspace.openTextDocument({
+      language: 'less-lang',
+      content: 'import std.window;\nvar makeWindow() { return std.window.Window(64, 64, "Preview", false); }\n' +
+        'int main() { var window = makeWindow(); if (window.) {\n'
+    });
+    await vscode.window.showTextDocument(windowProbe);
+    const windowText = windowProbe.getText();
+    const memberPosition = windowProbe.positionAt(windowText.lastIndexOf('window.') + 'window.'.length);
+    const windowMembers = await until(
+      () => vscode.commands.executeCommand('vscode.executeCompletionItemProvider', windowProbe.uri, memberPosition),
+      list => list?.items.some(item => (typeof item.label === 'string' ? item.label : item.label.label) === 'present'));
+    const windowLabels = windowMembers.items.map(item => typeof item.label === 'string' ? item.label : item.label.label);
+    for (const method of ['poll', 'present', 'isOpen', 'close', 'keyPressed']) assert.ok(windowLabels.includes(method));
+    assert.ok(!windowLabels.includes('handle'));
+    const constructorPosition = windowProbe.positionAt(windowText.indexOf('Window(64') + 'Window(64, '.length);
+    const windowSignature = await vscode.commands.executeCommand(
+      'vscode.executeSignatureHelpProvider', windowProbe.uri, constructorPosition);
+    assert.deepEqual(windowSignature.signatures[0].parameters.map(param => param.label),
+      ['int width', 'int height', 'string title', 'bool visible = true']);
+    checks.push('window members inside an unsaved condition and constructor signature');
+    const contextProbe = await vscode.workspace.openTextDocument({
+      language: 'less-lang',
+      content: 'void draw(int count, bool visible) {}\n' +
+        'int main() { int count = 7; bool ready = true; draw(1, ); }\n'
+    });
+    const argumentPosition = contextProbe.positionAt(contextProbe.getText().indexOf('draw(1, ') + 'draw(1, '.length);
+    const argumentsList = await until(
+      () => vscode.commands.executeCommand('vscode.executeCompletionItemProvider', contextProbe.uri, argumentPosition, ','),
+      list => list?.items.some(item => (typeof item.label === 'string' ? item.label : item.label.label) === 'ready'));
+    const argumentItem = name => argumentsList.items.find(item =>
+      (typeof item.label === 'string' ? item.label : item.label.label) === name);
+    assert.ok(argumentItem('ready').sortText < argumentItem('count').sortText);
+    checks.push('type-ranked completion after a comma inside a function call');
+    await vscode.window.showTextDocument(doc);
     const hover = await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, doc.positionAt(text.indexOf('items.push') + 2)); assert.ok(hover.length); checks.push('hover');
     const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri); assert.ok(symbols.some(s => s.name === 'main')); checks.push('outline');
     const rename = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', uri, doc.positionAt(text.indexOf('items.push') + 2), 'renamedItems'); assert.ok(rename && rename.size); checks.push('rename');
     const memoryProbe=new vscode.WorkspaceEdit();
-    memoryProbe.insert(uri,doc.positionAt(0),'import std.memory;\nstruct AliasVector<T> { T x; T y; };\nexport type AliasVec = AliasVector<float>;\n');
+    memoryProbe.insert(uri,doc.positionAt(0),'import std.memory as memory;\nstruct AliasVector<T> { T x; T y; };\nexport type AliasVec = AliasVector<float>;\n');
     memoryProbe.insert(uri,doc.positionAt(text.indexOf('return 0;')),'AliasVec vector(3.0f,4.0f); float component=vector.x;\nAliasVec* slot=unsafe memory.create<AliasVec>(3.0f,4.0f); unsafe memory.dispose(slot);\n');
     await vscode.workspace.applyEdit(memoryProbe);
     const memorySignature=await until(()=>vscode.commands.executeCommand('vscode.executeSignatureHelpProvider',uri,doc.positionAt(doc.getText().indexOf('create<AliasVec>(')+'create<AliasVec>('.length)),result=>result?.signatures.some(s=>s.label.includes('float x')&&s.label.includes('float y')));
@@ -68,6 +102,19 @@ exports.run = async () => {
     const clearProbe = new vscode.WorkspaceEdit();
     clearProbe.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
     await vscode.workspace.applyEdit(clearProbe);
+    await doc.save();
+    const overload = new vscode.WorkspaceEdit();
+    overload.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)),
+      'int pick(long value) { return 1; }\nint pick(double value) { return 2; }\nint main() { return pick(7); }\n');
+    await vscode.workspace.applyEdit(overload);
+    const overloadIssues = await until(() => vscode.languages.getDiagnostics(uri),
+      diagnostics => diagnostics.some(d => d.code === 'S_AMBIGUOUS_OVERLOAD'));
+    const candidates = overloadIssues.find(d => d.code === 'S_AMBIGUOUS_OVERLOAD').relatedInformation;
+    assert.deepEqual(candidates.map(candidate => candidate.location.range.start.line), [0, 1]);
+    checks.push('linked overload candidates in unsaved code');
+    const clearOverload = new vscode.WorkspaceEdit();
+    clearOverload.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
+    await vscode.workspace.applyEdit(clearOverload);
     await doc.save();
     const edit = new vscode.WorkspaceEdit(); edit.insert(uri, doc.positionAt(text.indexOf('return 0;')), 'int broken = ;\n'); await vscode.workspace.applyEdit(edit); await doc.save();
     await until(() => Promise.resolve(vscode.languages.getDiagnostics(uri)), diagnostics => diagnostics.some(d => d.source === 'lessc' && d.severity === vscode.DiagnosticSeverity.Error)); checks.push('real lessc diagnostics on save');

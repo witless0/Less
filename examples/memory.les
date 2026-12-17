@@ -18,17 +18,17 @@ struct Node<T> {
 
 int main() {
     Resource resource(7);
-    Node<Resource>* node = unsafe memory.create<Node<Resource>>(resource);
+    Node<Resource>* node = unsafe std.memory.create<Node<Resource>>(resource);
     if node == null { return 1; }
     int saved = unsafe (*node).value.value;
-    unsafe memory.dispose(node);
+    unsafe std.memory.dispose(node);
     if saved != 7 || destroyed != 1 { return 2; }
 
-    Vec2f* vector = unsafe memory.allocate<Vec2f>();
+    Vec2f* vector = unsafe std.memory.allocate<Vec2f>();
     if vector == null { return 3; }
-    unsafe memory.construct<Vec2f>(vector, 3.0f, 4.0f);
+    unsafe std.memory.construct<Vec2f>(vector, 3.0f, 4.0f);
     bool correct = unsafe (*vector).x == 3.0f && (*vector).y == 4.0f;
-    unsafe memory.destroy(vector);
-    unsafe memory.deallocate(vector);
+    unsafe std.memory.destroy(vector);
+    unsafe std.memory.deallocate(vector);
     return correct ? 0 : 4;
 }

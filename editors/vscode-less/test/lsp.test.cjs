@@ -136,6 +136,20 @@ test('real stdio LSP lifecycle, index, incremental edits, providers and close', 
       const narrowing = await waitForProblem(10, 'W_INTEGER_NARROWING');
       assert.equal(narrowing.severity, 2);
       assert.equal(narrowing.range.start.character, source.indexOf('5000000004'));
+      source = [
+        'int[..] pass(int[..] input) { return input; }',
+        'int main() {',
+        '    int[] items = {1, 2};',
+        '    var view = pass(items[..]);',
+        '    items.pushBack(3);',
+        '    return view[0];',
+        '}'
+      ].join('\n');
+      notify('textDocument/didChange', { textDocument: { uri, version: 11 }, contentChanges: [{ text: source }] });
+      const conflict = await waitForProblem(11, 'S_BORROW_CONFLICT');
+      assert.equal(conflict.range.start.line, 4);
+      assert.deepEqual(conflict.relatedInformation.map(note => note.location.uri), [uri, uri]);
+      assert.deepEqual(conflict.relatedInformation.map(note => note.location.range.start.line), [2, 3]);
     }
     notify('textDocument/didClose', { textDocument: { uri } });
     await request('shutdown'); notify('exit'); child.stdin.end();

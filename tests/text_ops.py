@@ -21,7 +21,7 @@ def program(name, statements):
         if isinstance(statement, tuple):
             checks += 1
             condition, label = statement
-            body.append(f'if !({condition}) {{ console.writeLine("{name}:{checks}:{label}"); return 1; }}')
+            body.append(f'if !({condition}) {{ std.console.writeLine("{name}:{checks}:{label}"); return 1; }}')
         else:
             body.append(statement)
     return name, '\n'.join(body) + '\nreturn 0;', checks
@@ -180,11 +180,11 @@ for i, value in enumerate(bad):
 groups.append(program("malformed_utf8", malformed))
 
 groups.append(program("console_input", [
-    ('console.read().parseInt()==-42', "console_int"),
-    ('console.read().parseDouble()==125.0', "console_double"),
-    ('console.read().parseBool()==true', "console_bool"),
-    ('console.read().parseInt()==null', "console_invalid_utf8"),
-    ('console.read().parseDouble()==null && console.eof()', "console_eof"),
+    ('std.console.read().parseInt()==-42', "console_int"),
+    ('std.console.read().parseDouble()==125.0', "console_double"),
+    ('std.console.read().parseBool()==true', "console_bool"),
+    ('std.console.read().parseInt()==null', "console_invalid_utf8"),
+    ('std.console.read().parseDouble()==null && std.console.eof()', "console_eof"),
 ]))
 
 def run_group(group):

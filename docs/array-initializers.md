@@ -27,6 +27,24 @@ int[3] zeroes = {};
 int[] values = {1, 2, 3,};
 ```
 
+In a declaration, `T[_]` infers the outer fixed length from a nonempty initializer list. `int[_] values = {2, 3};` declares an `int[2]`. An empty list or a missing initializer is a compile-time error.
+
+```less
+int total(int[_] values) {
+    int result = 0;
+    for value in values { result += value; }
+    return result;
+}
+
+void clearFirst(int[_]& values) {
+    values[0] = 0;
+}
+```
+
+As a parameter, `T[_]` infers the fixed length from the argument and borrows the array for reading. Add `&` to allow writes. Lengths are specialized at compile time. Use `T[..]` for a length determined at runtime. A dynamic `T[]` cannot be passed directly to `T[_]`.
+
+For a fixed array, the compiler rejects an out-of-bounds literal index and lowers an in-bounds literal index to a constant offset. An index computed at runtime still gets a bounds check.
+
 Initializer expressions are evaluated from left to right. If an expression returns an error, subsequent initializers are skipped.
 
 ```text
@@ -51,7 +69,7 @@ int[] values = {1, 2};
 values = {7, 8, 9};
 ```
 
-The array type must be known. Inference for `var values = {1, 2, 3};` is currently unavailable. Initializer lists can be passed to parameters whose types the frontend knows. Overload resolution based on initializer contents remains limited.
+`var values = {1, 2, 3};` infers a dynamic `int[]`, and `var values = {1, 2.5};` infers `double[]`. Nested lists infer nested dynamic arrays when their element types agree. An empty list, a list containing only `null`, or elements without a common type require an explicit array type. Initializer lists can also use a known parameter type. Overload resolution based on initializer contents remains limited.
 
 A slice `T[..]` borrows storage, so `int[..] view = {1, 2, 3};` is invalid. Create an owning array and take a slice of it.
 

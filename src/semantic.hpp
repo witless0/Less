@@ -27,6 +27,7 @@ struct SemanticIssue {
     int severity = 1;
     ErrorFix errorFix;
     std::size_t width = 1;
+    std::vector<DiagnosticNote> notes;
 };
 struct Analysis {
     std::vector<Module> *modules = nullptr;
@@ -37,14 +38,14 @@ struct Analysis {
     bool complete = true;
     std::string symbolId(D declaration) const;
     void error(Location loc, const std::string &message, const std::string &code = "S_TYPE",
-               ErrorFix fix = {}, std::size_t width = 1);
+               ErrorFix fix = {}, std::size_t width = 1, std::vector<DiagnosticNote> notes = {});
     void warning(Location loc, const std::string &message, const std::string &code, ErrorFix fix = {});
     bool hasErrors() const;
     std::string json() const;
 
   private:
     void issue(Location loc, const std::string &message, const std::string &code, int severity,
-               ErrorFix fix = {}, std::size_t width = 1);
+               ErrorFix fix = {}, std::size_t width = 1, std::vector<DiagnosticNote> notes = {});
 };
 std::string typeName(const Type &type);
 bool numericType(const Type &type);
@@ -56,7 +57,7 @@ std::optional<IntegerLiteral> integerLiteral(E expression);
 Type commonNumericType(const Type &left, const Type &right);
 
 std::string typedIR(Analysis &analysis, bool serialize);
-std::string llvmIR(Analysis &analysis);
+std::string llvmIR(Analysis &analysis, bool optimize = true);
 std::string dependencyJson(const std::vector<Module> &modules);
 void diagnoseWarnings(Analysis &analysis, const Module &module);
 
@@ -69,8 +70,11 @@ class SemanticAnalyzer {
     std::vector<bool> unsafeUses;
     std::vector<D> unusedCandidates;
     std::set<const Decl *> explicitlyCaptured;
+    std::map<const Decl *, Type> pendingReturnTypes;
+    std::set<const Decl *> analyzedReturnTypes;
     D parent;
     bool lambdaBody = false;
+    bool denyUnsafe;
     std::vector<Type> lambdaReturns;
     int loopDepth = 0;
     std::set<std::string> caught;
@@ -80,6 +84,9 @@ class SemanticAnalyzer {
     Type expression(E value, const Type *expected = nullptr, bool allowTypeReceiver = false);
     void statement(S value, bool newScope = true);
     void declaration(D value, bool member = false);
+    void inferReturnType(D declaration, Location callSite);
+    void observeReturn(D declaration, E value, Location loc);
+    Type joinTypes(Type left, Type right);
     void registerSymbol(D declaration, Type type, const std::string &kind = "");
     void bind(D declaration, Type type, bool parameter = false);
     void type(const Type &type, Location loc, bool allowStaticClass = false);
@@ -95,7 +102,10 @@ class SemanticAnalyzer {
     D moduleAlias(const std::string &alias) const;
     void access(D declaration, Location loc);
     void reference(E expression, D declaration, Type type, bool deferred = false);
-    Type call(E value);
+    Type call(E value, const Type *expected);
+    Type reflectionCall(E value);
+    void validateAnnotations(D declaration);
+    void expandTypeLoop(S statement);
     D resolveOperator(E value, const std::string &op, const Type &receiver, const std::vector<E> &arguments);
     Type memoryCall(E value, D declaration);
     Type constructor(Type type, const std::vector<E> &arguments, Location loc);
@@ -107,7 +117,8 @@ class SemanticAnalyzer {
     void requireUnsafe(Location loc, const std::string &message);
 
   public:
-    SemanticAnalyzer(Emitter &context, Analysis &result) : context(context), result(result) {}
+    SemanticAnalyzer(Emitter &context, Analysis &result, bool denyUnsafe = false)
+        : context(context), result(result), denyUnsafe(denyUnsafe) {}
     void run();
 };
 } // namespace less

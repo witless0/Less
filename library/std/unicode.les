@@ -7,7 +7,7 @@ import std.text;
 
 # UTF-8 validation and scalar operations. Indices count code points, not graphemes.
 export struct DecodeResult {u32 codePoint=0xFFFD;usize nextByte;bool valid;};
-export bool isScalar(u32 value) {return utf8.scalar(value);}
+export bool isScalar(u32 value) {return std.internal.utf8.scalar(value);}
 # Unicode 17.0 White_Space, PropList.txt (25 scalar values).
 export bool isWhitespace(u32 value) {
     return (value >= 0x09 && value <= 0x0D) || value == 0x20 || value == 0x85 ||
@@ -16,12 +16,12 @@ export bool isWhitespace(u32 value) {
 }
 
 export DecodeResult decodeUTF8(string bytes,usize offset) {
-    var result=utf8.decode(bytes,offset);return DecodeResult(result.codePoint,result.nextByte,result.valid);
+    var result=std.internal.utf8.decode(bytes,offset);return DecodeResult(result.codePoint,result.nextByte,result.valid);
 }
-export bool isValidUTF8(string bytes) {return utf8.valid(bytes);}
-export string encodeUTF8(u32 value) {return utf8.encode(value);}
-export string sanitizeUTF8(string bytes) {return utf8.sanitize(bytes);}
-export usize countCodePoints(string bytes) {return utf8.count(bytes);}
+export bool isValidUTF8(string bytes) {return std.internal.utf8.valid(bytes);}
+export string encodeUTF8(u32 value) {return std.internal.utf8.encode(value);}
+export string sanitizeUTF8(string bytes) {return std.internal.utf8.sanitize(bytes);}
+export usize countCodePoints(string bytes) {return std.internal.utf8.count(bytes);}
 
 export class uString {
     private: {
@@ -127,7 +127,7 @@ export class uString {
             usize? startByte = byteOffset(start);
             if startByte == null { return null; }
             string validNeedle = sanitizeUTF8(needle);
-            usize? found = text.find(utf8, validNeedle, startByte ?? 0);
+            usize? found = std.text.find(utf8, validNeedle, startByte ?? 0);
             if found == null { return null; }
             usize stop = found ?? 0;
             usize offset = 0;
@@ -143,13 +143,13 @@ export class uString {
         usize? find(uString needle, usize start = 0) const { return find(needle.utf8, start); }
         bool contains(string needle) const { return find(needle) != null; }
         bool contains(uString needle) const { return find(needle.utf8) != null; }
-        bool startsWith(string prefix) const { return text.startsWith(utf8, sanitizeUTF8(prefix)); }
-        bool startsWith(uString prefix) const { return text.startsWith(utf8, prefix.utf8); }
-        bool endsWith(string suffix) const { return text.endsWith(utf8, sanitizeUTF8(suffix)); }
-        bool endsWith(uString suffix) const { return text.endsWith(utf8, suffix.utf8); }
+        bool startsWith(string prefix) const { return std.text.startsWith(utf8, sanitizeUTF8(prefix)); }
+        bool startsWith(uString prefix) const { return std.text.startsWith(utf8, prefix.utf8); }
+        bool endsWith(string suffix) const { return std.text.endsWith(utf8, sanitizeUTF8(suffix)); }
+        bool endsWith(uString suffix) const { return std.text.endsWith(utf8, suffix.utf8); }
 
         Array<uString> split(string delimiter, bool keepEmpty = true) const {
-            Array<string> pieces = text.split(utf8, sanitizeUTF8(delimiter), keepEmpty);
+            Array<string> pieces = std.text.split(utf8, sanitizeUTF8(delimiter), keepEmpty);
             Array<uString> result;
             for piece in pieces { result.push(new uString(piece)); }
             return result;
@@ -176,17 +176,17 @@ export class uString {
         }
 
         uString replace(string needle, string replacement) const {
-            return new uString(text.replace(utf8, sanitizeUTF8(needle), sanitizeUTF8(replacement)));
+            return new uString(std.text.replace(utf8, sanitizeUTF8(needle), sanitizeUTF8(replacement)));
         }
 
         uString replace(uString needle, uString replacement) const {
-            return new uString(text.replace(utf8, needle.utf8, replacement.utf8));
+            return new uString(std.text.replace(utf8, needle.utf8, replacement.utf8));
         }
 
-        int? parseInt() const { return text.parseInt(utf8); }
-        float? parseFloat() const { return text.parseFloat(utf8); }
-        double? parseDouble() const { return text.parseDouble(utf8); }
-        bool? parseBool() const { return text.parseBool(utf8); }
+        int? parseInt() const { return std.text.parseInt(utf8); }
+        float? parseFloat() const { return std.text.parseFloat(utf8); }
+        double? parseDouble() const { return std.text.parseDouble(utf8); }
+        bool? parseBool() const { return std.text.parseBool(utf8); }
     }
 };
 

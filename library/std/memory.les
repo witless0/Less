@@ -18,14 +18,14 @@ extern "runtime.memory" {
 }
 
 export unsafe void* allocateBytes(usize bytes, usize alignment=16) { unsafe {
-    if alignment==0 || (alignment&(alignment-1))!=0 {core.___panic("memory alignment must be a nonzero power of two");}
+    if alignment==0 || (alignment&(alignment-1))!=0 {std.internal.core.___panic("memory alignment must be a nonzero power of two");}
     if bytes==0 {return null;}
     usize minimum=alignmentOf<MemoryAllocationHeader>();if alignment<minimum{alignment=minimum;}
     usize maximum=0xFFFFFFFFFFFFFFFF as usize;
     usize headerBytes=sizeOf<MemoryAllocationHeader>();
     if alignment-1>maximum-headerBytes{return null;}
     usize overhead=headerBytes+alignment-1;if bytes>maximum-overhead{return null;}
-    void* base=core.___heapAllocate(bytes+overhead);if base==null{return null;}
+    void* base=std.internal.core.___heapAllocate(bytes+overhead);if base==null{return null;}
     usize aligned=((base as usize)+headerBytes+alignment-1)&~(alignment-1);
     MemoryAllocationHeader* header=(aligned-headerBytes) as MemoryAllocationHeader*;
     construct<MemoryAllocationHeader>(header,base,bytes,alignment);
@@ -34,7 +34,7 @@ export unsafe void* allocateBytes(usize bytes, usize alignment=16) { unsafe {
 export unsafe void deallocateBytes(void* storage) { unsafe {
     if storage==null{return;}
     MemoryAllocationHeader* header=((storage as usize)-sizeOf<MemoryAllocationHeader>()) as MemoryAllocationHeader*;
-    void* base=(*header).base;destroy(header);core.___heapFree(base);
+    void* base=(*header).base;destroy(header);std.internal.core.___heapFree(base);
 } }
 
 # The generic allocation primitives use these policies from their declaring module.
@@ -46,7 +46,7 @@ unsafe T* allocateStorage<T>(usize count=1) { unsafe {
 unsafe void releaseStorage<T>(T* storage) { unsafe { deallocateBytes(storage as void*); } }
 
 # Explicit deep copy using the ordinary new-parameter ownership rule.
-export T copy<T>(new T value) { return core.___take(value); }
+export T copy<T>(new T value) { return std.internal.core.___take(value); }
 
 # Cumulative successful owner and raw allocation requests on the current thread.
 export struct AllocationCounts {
@@ -55,8 +55,8 @@ export struct AllocationCounts {
     u64 requestedBytes;
     u64 arrayBlocks;
 };
-export bool allocationStatsEnabled() { return core.___allocationStatsEnabled(); }
+export bool allocationStatsEnabled() { return std.internal.core.___allocationStatsEnabled(); }
 export AllocationCounts allocationCounts() {
-    var counts = core.___allocationCounts();
+    var counts = std.internal.core.___allocationCounts();
     return AllocationCounts(counts.0, counts.1, counts.2, counts.3);
 }

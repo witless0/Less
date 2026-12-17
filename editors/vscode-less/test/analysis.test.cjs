@@ -89,7 +89,7 @@ test('compiler-backed aliases retain source definitions and memory constructor s
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'less alias memory '));
   try {
     const filename=path.join(folder,'main.les'),uri=pathToFileURL(filename).href;
-    const text='import std.memory; struct Vector2<T> { T x; T y; }; export type Vec2f=Vector2<float>; int main() { Vec2f value(3.0f,4.0f); Vec2f* p=unsafe memory.create<Vec2f>(3.0f,4.0f); unsafe memory.dispose(p); return 0; }';
+    const text='import std.memory as memory; struct Vector2<T> { T x; T y; }; export type Vec2f=Vector2<float>; int main() { Vec2f value(3.0f,4.0f); Vec2f* p=unsafe memory.create<Vec2f>(3.0f,4.0f); unsafe memory.dispose(p); return 0; }';
     const workspace=new Workspace([folder]),file=workspace.set(uri,text),services=new Services(workspace);
     const result=spawnSync(compiler,[filename,'--analyze-json','--source-stdin','-I',path.resolve(__dirname,'../../../library')],{input:text,encoding:'utf8',windowsHide:true});
     assert.equal(result.status,0,result.stderr+result.stdout);

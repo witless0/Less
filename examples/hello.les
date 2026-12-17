@@ -1,5 +1,46 @@
+import std.collections;
+import std.random;
+import std.window;
 import std.console;
+import std.time;
+
+
+class Game {
+    private Window m_window;
+    private Random m_random;
+    public Game () {
+        m_window = Window(1280, 720, "Game", true);
+        m_random = Random();
+    }
+
+
+
+    private void update(float deltaTime) {
+        
+    }
+
+    private void draw() {
+        m_window.clear(
+            m_random.integer(0, 255),
+            m_random.integer(0, 255),
+            m_random.integer(0, 255)
+        );
+
+        m_window.present();
+    }
+
+    public void start() {
+        Stopwatch timer;
+        while m_window.isOpen() {
+            m_window.poll();
+            update(timer.restart());
+            draw();
+        }
+    }
+};
 
 int main() {
-    return console.writeLine("Привет, Less!") ? 0 : 1;
+    Game game();
+    game.start();
+    return 0;
 }

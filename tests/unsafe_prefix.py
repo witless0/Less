@@ -32,7 +32,7 @@ CASES = [
     ('unsafe_statement_scope', 'int main() { int value=0; int* p=unsafe &value; unsafe *p=7; return *p; }', 'unsafe'),
     ('unsafe_argument_scope', 'int sum(int* p,int value) { unsafe return *p+value; } int main() { int value=7; int* p=unsafe &value; return sum(unsafe &value,*p); }', 'unsafe'),
     ('unsafe_parentheses_scope', 'int main() { int value=7; int* p=unsafe &value; return (unsafe *p)+*p; }', 'unsafe'),
-    ('unsafe_borrow_tracking', 'class P { this identity() {} }; int main() { P p; var alias=unsafe p.identity(); var moved=p; return 0; }', 'while borrowed'),
+    ('unsafe_borrow_tracking', 'class P { int value; this identity() {} }; int main() { P p; var alias=unsafe p.identity(); var moved=p; return alias.value; }', 'while borrowed'),
     ('unsafe_missing_expression', 'int main() { int value=unsafe ; return 0; }', 'expected'),
 ]
 

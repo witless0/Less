@@ -192,11 +192,11 @@ export extension const string {
 # Byte ranges follow the same units as find(). Validate by subtraction to avoid
 # overflow at start + count. A failed cut never modifies its receiver.
 export string substring(string source,usize start,usize count) {
-    if start>source.length() || count>source.length()-start {core.___panic("substring range out of bounds");}
+    if start>source.length() || count>source.length()-start {std.internal.core.___panic("substring range out of bounds");}
     return copyBytes(source,start,start+count);
 }
 export string substring(string source,usize start) {
-    if start>source.length() {core.___panic("substring range out of bounds");}
+    if start>source.length() {std.internal.core.___panic("substring range out of bounds");}
     return substring(source,start,source.length()-start);
 }
 export string copy(string source) {return copyBytes(source,0,source.length());}
@@ -211,7 +211,7 @@ export &string cut(&string source,usize start) {
 bool textCase(string source,bool upper) {
     bool seen=false;usize offset=0;
     while offset<source.length() {
-        var step=utf8.decode(source,offset);if !step.valid {return false;}
+        var step=std.internal.utf8.decode(source,offset);if !step.valid {return false;}
         if casing.isCased(step.codePoint) {
             if upper ? !casing.isUppercase(step.codePoint) : !casing.isLowercase(step.codePoint) {return false;}
             seen=true;
@@ -241,8 +241,8 @@ export bool isLowerASCII(string source) {
 string changeCase(string source,bool upper) {
     u32[] points;usize offset=0;
     while offset<source.length() {
-        var step=utf8.decode(source,offset);
-        if !step.valid {core.___panic("case conversion requires valid UTF-8");}
+        var step=std.internal.utf8.decode(source,offset);
+        if !step.valid {std.internal.core.___panic("case conversion requires valid UTF-8");}
         points.push(step.codePoint);offset=step.nextByte;
     }
     string result="";bool precedingCased=false;
@@ -257,7 +257,7 @@ string changeCase(string source,bool upper) {
             while following<points.length() && casing.isCaseIgnorable(points[following]) {following+=1;}
             finalSigma=following==points.length() || !casing.isCased(points[following]);
         }
-        if finalSigma {result+=utf8.encode(0x3C2);}
+        if finalSigma {result+=std.internal.utf8.encode(0x3C2);}
         else {result+=upper?casing.upper(point):casing.lower(point);}
         if !casing.isCaseIgnorable(point) {precedingCased=casing.isCased(point);}
     }

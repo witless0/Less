@@ -19,26 +19,26 @@ server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 source = r'''
-import std.testing;
-import std.math;
+import std.testing as testing;
+import std.math as math;
 import std.random;
-import std.time;
-import std.task;
+import std.time as time;
+import std.task as task;
 import std.event;
 import std.collections;
-import std.list;
-import std.pool;
-import std.ecs;
+import std.list as list;
+import std.pool as pool;
+import std.ecs as ecs;
 import std.vector;
 import std.cframe;
 import std.color;
-import std.range;
-import std.sequence;
-import std.io;
-import std.save;
+import std.range as range;
+import std.sequence as sequence;
+import std.io as io;
+import std.save as save;
 import std.streams;
-import std.http;
-import std.system;
+import std.http as http;
+import std.system as system;
 import std.window;
 int receiverCalls=0;
 class Meter {private int storage=0;int value {get -> storage;set(v){storage=v;}}};
@@ -333,6 +333,15 @@ test "async saves share version and corruption rules" {
 test "system" {testing.expectEqual(system.platform(),"windows");testing.expect(system.processId()>0);testing.expect(system.currentDirectory().length()>0);testing.expect(system.arguments().length()>0);}
 test "HTTP loopback" {var response=http.get("http://127.0.0.1:PORT/");testing.expect(response.ok());testing.expectEqual(response.status,200);testing.expectEqual(response.body,"Hello: мир");testing.expectEqual(network().get(),0);testing.expect(!http.get("ftp://127.0.0.1/").ok());}
 test "hidden window" {var win=Window(64,64,"Less test: мир",false);testing.expect(win.isOpen());win.poll();win.clear(0,0,0);win.rect(1,1,20,20,255,0,0);testing.expectEqual(win.pixel(2,3),0xFF0000 as u32);win.circle(20,20,4,0,255,0);win.line(0,0,40,40,0,0,255);win.text(0,0,"Мир",255,255,255);win.present();testing.expectEqual(win.width(),64);win.close();testing.expect(!win.isOpen());}
+class HiddenGame {
+    private Window window;
+    HiddenGame(int width) { window = Window(width, 48, "Hidden game", false); }
+    int width() { window.poll(); return window.width(); }
+};
+test "window field initialized in a class constructor" {
+    HiddenGame game(72);
+    testing.expectEqual(game.width(), 72);
+}
 '''.replace('PORT',str(server.server_port))
 try:
     with tempfile.TemporaryDirectory(prefix='less games ') as folder:
@@ -343,19 +352,19 @@ try:
         print(result.stdout+result.stderr,flush=True)
         assert result.returncode==0
         negatives={
-            'list_view_mutation':('import std.list;int main(){List<int> list;list.pushBack(1);&int value=list.at(0);list.popFront();return value;}', 'while borrowed'),
-            'entity_view_mutation':('import std.ecs;struct P{int x;};int main(){World world;ComponentStore<P> store;var e=world.create();store.set(e,P(1));&P p=store.get(e);world.destroy(e);return p.x;}', 'while borrowed'),
+            'list_view_mutation':('import std.list as list;int main(){List<int> list;list.pushBack(1);&int value=list.at(0);list.popFront();return value;}', 'while borrowed'),
+            'entity_view_mutation':('import std.ecs as ecs;struct P{int x;};int main(){World world;ComponentStore<P> store;var e=world.create();store.set(e,P(1));&P p=store.get(e);world.destroy(e);return p.x;}', 'while borrowed'),
             'borrow_chain':('const &int identity(const &int value){return value;} const &int bad(){int x=1;return identity(x);}int main(){return 0;}', 'cannot escape'),
-            'async_missing_return':('import std.task;async Task<int> bad(){await task.delay(0);}int main(){return 0;}', 'control reaches end'),
-            'task_borrowed_payload':('import std.task; async Task<int[..]> bad(){int[] values={1};return values[0..1];}int main(){return 0;}', 'Task payload must own'),
-            'task_borrowed_aggregate':('import std.task; struct View{int[..] values;};async Task<int> bad(View view){return 0;}int main(){return 0;}', 'async parameters must own'),
-            'task_consumed':('import std.task;async Task<int> job(){return 1;}int main(){var task=job();task.get();return task.get();}', 'moved value'),
+            'async_missing_return':('import std.task as task;async Task<int> bad(){await task.delay(0);}int main(){return 0;}', 'control reaches end'),
+            'task_borrowed_payload':('import std.task as task; async Task<int[..]> bad(){int[] values={1};return values[0..1];}int main(){return 0;}', 'Task payload must own'),
+            'task_borrowed_aggregate':('import std.task as task; struct View{int[..] values;};async Task<int> bad(View view){return 0;}int main(){return 0;}', 'async parameters must own'),
+            'task_consumed':('import std.task as task;async Task<int> job(){return 1;}int main(){var task=job();task.get();return task.get();}', 'moved value'),
             'defer_return':('int main(){defer {return;}return 0;}','defer cannot return'),
-            'await_sync':('import std.task; int main(){await task.delay(0);return 0;}','await requires an async'),
-            'async_borrow':('import std.task; async Task<int> work(string value){return 0;} int main(){return 0;}','async parameters must own'),
-            'await_number':('import std.task; async Task<int> work(){return await 1;} int main(){return 0;}','await requires Task'),
+            'await_sync':('import std.task as task; int main(){await task.delay(0);return 0;}','await requires an async'),
+            'async_borrow':('import std.task as task; async Task<int> work(string value){return 0;} int main(){return 0;}','async parameters must own'),
+            'await_number':('import std.task as task; async Task<int> work(){return await 1;} int main(){return 0;}','await requires Task'),
             'event_escape':('import std.event; int main(){int x=0;Signal<int> signal;signal.connect((int value)->{x+=value;});return 0;}', 'escaping callbacks cannot borrow'),
-            'async_unhandled':('import std.task; struct E{};async Task<int> f() throws(E){throw E();} async Task<int> g(){return await f();}int main(){return 0;}', 'await requires a matching catch'),
+            'async_unhandled':('import std.task as task; struct E{};async Task<int> f() throws(E){throw E();} async Task<int> g(){return await f();}int main(){return 0;}', 'await requires a matching catch'),
             'delegate_unknown':('struct A {delegate missing;}; int main(){return 0;}','unknown field'),
         }
         for name,(text,message) in negatives.items():
@@ -363,7 +372,7 @@ try:
             result=subprocess.run([str(compiler),str(path),'-I',str(root/'library'),'--check'],cwd=folder,capture_output=True,text=True,encoding='utf-8',timeout=90)
             assert result.returncode!=0 and message in result.stderr,(name,result.stdout,result.stderr)
             print('PASS '+name,flush=True)
-        path.write_text('import std.testing; test "fails"{testing.expect(false);} test "still runs"{testing.expect(true);}',encoding='utf-8')
+        path.write_text('import std.testing as testing; test "fails"{testing.expect(false);} test "still runs"{testing.expect(true);}',encoding='utf-8')
         result=subprocess.run([str(compiler),'test',str(path),'-I',str(root/'library'),'-o',str(folder/'negative.exe')],cwd=folder,capture_output=True,text=True,encoding='utf-8',timeout=90)
         assert result.returncode!=0 and 'FAIL "fails"' in result.stdout and 'PASS "still runs"' in result.stdout,result.stdout+result.stderr
         print('PASS failure isolation',flush=True)

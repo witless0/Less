@@ -6,7 +6,7 @@ from run import run_case
 CASES = [
     ("ternary_invalidates_refinement", 'struct P { int x; }; int main() { P? p=P(7); if p!=null { true ? p=null : p=null; return p.x; } return 0; }', "nullable value requires"),
     ("overload_static_filter", 'class P { static int pick(long n) { return 7; } int pick(int n) { return 9; } }; int main() { return P.pick(1); }', 7),
-    ("overload_module_shadow", 'import math; int answer() { return 7; } int main() { return math.answer()+answer(); }', 49),
+    ("overload_module_shadow", 'import math as math; int answer() { return 7; } int main() { return math.answer()+answer(); }', 49),
     ("generic_borrowed_owner", 'class P { int x=7; }; int read<T>(const &T value) { return value.x; } int main() { P p; return read(p); }', 7),
     ("generic_borrowed_object", 'class P { int x=7; }; int read<T>(const &T value) { return value.x; } int forward(P value) { return read(value); } int main() { P p; return forward(p); }', 7),
     ("overload_safe_navigation", 'class P { int pick(int n) const { return 7; } int pick(string n) const { return 9; } }; int main() { P? p=new P(); return p?.pick(1) ?? 0; }', 7),
@@ -23,6 +23,9 @@ CASES = [
     ("overload_arity", 'int pick(int x) { return x; } int pick(int x,int y) { return x+y; } int main() { return pick(3)+pick(2,4); }', 9),
     ("overload_generic", 'int pick<T>(const &T x) { return 9; } int pick(string x) { return 7; } int main() { return pick("x")+pick(3); }', 16),
     ("overload_generic_return", 'T identity<T>(T x) { return x; } int main() { var x=identity(7); return x; }', 7),
+    ("generic_contextual_result", 'T? absent<T>() { return null; } int? result() { return absent(); } int main() { int? value=absent(); return (value ?? 3)+(result() ?? 4); }', 7),
+    ("generic_nullable_input", 'T? select<T>(T? first, T? second) { return second; } int main() { var value=select(null, 7); return value ?? 0; }', 7),
+    ("generic_missing_argument", 'T? absent<T>() { return null; } int main() { var value=absent(); return 0; }', "Supply explicit type arguments"),
     ("overload_nested_pattern", 'struct Box<T> {}; int pick<T,U>(Box<T> left, Box<U> right){return 3;} int pick<T>(Box<int> left, Box<T> right){return 7;} int main(){Box<int> a;Box<bool> b;return pick(a,b);}',7),
     ("overload_nested_incomparable", 'struct Box<T> {}; int pick<T>(Box<T> left, Box<int> right){return 3;} int pick<T>(Box<int> left, Box<T> right){return 7;} int main(){Box<int> a;return pick(a,a);}',"ambiguous call"),
     ("overload_explicit_generic", 'T identity<T>(T x) { return x; } int main() { return identity<int>(7.9); }', 7),

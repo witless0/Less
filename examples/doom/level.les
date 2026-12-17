@@ -66,16 +66,16 @@ export class DoomLevel {
         return northSouth>=westEast;
     }
     bool solid(double x,double y) const {
-        int cx=math.floor(x) as int; int cy=math.floor(y) as int;
+        int cx=std.math.floor(x) as int; int cy=std.math.floor(y) as int;
         int material=tile(cx,cy);
         if material==0 {return false;}
         if material!=4 {return true;}
         double amount=opening(cx,cy);
         if amount>=0.995 {return false;}
         if verticalDoor(cx,cy) {
-            return math.abs(x-(cx+0.5))<0.08 && y-cy>=amount;
+            return std.math.abs(x-(cx+0.5))<0.08 && y-cy>=amount;
         }
-        return math.abs(y-(cy+0.5))<0.08 && x-cx>=amount;
+        return std.math.abs(y-(cy+0.5))<0.08 && x-cx>=amount;
     }
     bool canStand(double x,double y,double radius) const {
         # Eight support points approximate a circle and prevent diagonal corner cutting.

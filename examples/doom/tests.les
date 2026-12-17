@@ -15,161 +15,161 @@ import std.window;
 # block runs in an isolated process through lessc test, with a reproducible seed.
 test "level is rectangular and every spawn is valid" {
     DoomState state;doomReset(state);
-    testing.expectEqual(state.level.rows.length(),18 as usize);
-    for y in 0..18 {testing.expectEqual(state.level.rows[y].length(),20 as usize);}
-    testing.expect(state.level.canStand(state.player.x,state.player.y,DOOM_PLAYER_RADIUS));
+    std.testing.expectEqual(state.level.rows.length(),18 as usize);
+    for y in 0..18 {std.testing.expectEqual(state.level.rows[y].length(),20 as usize);}
+    std.testing.expect(state.level.canStand(state.player.x,state.player.y,DOOM_PLAYER_RADIUS));
     for i in 0..state.enemies.length() {
-        testing.expect(state.level.canStand(state.enemies[i].x,state.enemies[i].y,0.22));
+        std.testing.expect(state.level.canStand(state.enemies[i].x,state.enemies[i].y,0.22));
     }
-    for i in 0..state.pickups.length() {testing.expect(state.level.tile(state.pickups[i].x as int,state.pickups[i].y as int)==0);}
+    for i in 0..state.pickups.length() {std.testing.expect(state.level.tile(state.pickups[i].x as int,state.pickups[i].y as int)==0);}
 }
 test "open doors connect all authored walkable cells" {
     DoomLevel level;
     for i in 0..level.doorAmount.length() {level.doorAmount[i]=1;}
     level.rebuildFlow(3,3);
     for y in 0..level.height {for x in 0..level.width {
-        if level.navigable(x,y) {testing.expect(level.distanceAt(x,y)>=0);}
+        if level.navigable(x,y) {std.testing.expect(level.distanceAt(x,y)>=0);}
     }}
 }
 test "collision protects boundaries and wall corners" {
     DoomLevel level;
-    testing.expect(level.solid(-1,2));testing.expect(level.solid(0.5,0.5));
-    testing.expect(!level.canStand(1.05,2.5,DOOM_PLAYER_RADIUS));
-    testing.expect(level.canStand(1.3,2.5,DOOM_PLAYER_RADIUS));
+    std.testing.expect(level.solid(-1,2));std.testing.expect(level.solid(0.5,0.5));
+    std.testing.expect(!level.canStand(1.05,2.5,DOOM_PLAYER_RADIUS));
+    std.testing.expect(level.canStand(1.3,2.5,DOOM_PLAYER_RADIUS));
 }
 test "DDA center ray returns exact perpendicular wall distance" {
     DoomLevel level;var hit=doomCast(level,3.5,3.5,1,0);
-    testing.expect(hit.hit);testing.expectEqual(hit.material,2);testing.expectNear(hit.distance,8.5);
+    std.testing.expect(hit.hit);std.testing.expectEqual(hit.material,2);std.testing.expectNear(hit.distance,8.5);
     var oblique=doomCast(level,3.5,3.5,1,0.04);
-    testing.expectNear(oblique.distance,hit.distance);
-    testing.expect(!doomCast(level,3.5,3.5,0,0).hit);
+    std.testing.expectNear(oblique.distance,hit.distance);
+    std.testing.expect(!doomCast(level,3.5,3.5,0,0).hit);
 }
 test "door center plane retracts and reveals the room behind it" {
     DoomLevel level;var closed=doomCast(level,6.5,4.5,1,0);
-    testing.expectEqual(closed.material,4);testing.expectNear(closed.distance,1);
+    std.testing.expectEqual(closed.material,4);std.testing.expectNear(closed.distance,1);
     level.doorAmount[level.index(7,4)]=1;
-    var open=doomCast(level,6.5,4.5,1,0);testing.expectEqual(open.material,2);testing.expectNear(open.distance,5.5);
+    var open=doomCast(level,6.5,4.5,1,0);std.testing.expectEqual(open.material,2);std.testing.expectNear(open.distance,5.5);
 }
 test "partially open doors have a real geometric gap" {
     DoomLevel level;level.doorAmount[level.index(7,4)]=0.5;
-    testing.expectEqual(doomCast(level,6.5,4.25,1,0).material,2);
-    testing.expectEqual(doomCast(level,6.5,4.75,1,0).material,4);
+    std.testing.expectEqual(doomCast(level,6.5,4.25,1,0).material,2);
+    std.testing.expectEqual(doomCast(level,6.5,4.75,1,0).material,4);
 }
 test "door panels remain visible from inside their own cell" {
     DoomLevel level;
-    var left=doomCast(level,7.2,4.5,1,0);testing.expectEqual(left.material,4);testing.expectNear(left.distance,0.3);
-    var right=doomCast(level,7.8,4.5,-1,0);testing.expectEqual(right.material,4);testing.expectNear(right.distance,0.3);
-    testing.expect(!doomVisible(level,7.2,4.5,7.8,4.5));
-    testing.expectNear(doomCast(level,0.5,0.5,1,0).distance,0.001);
+    var left=doomCast(level,7.2,4.5,1,0);std.testing.expectEqual(left.material,4);std.testing.expectNear(left.distance,0.3);
+    var right=doomCast(level,7.8,4.5,-1,0);std.testing.expectEqual(right.material,4);std.testing.expectNear(right.distance,0.3);
+    std.testing.expect(!doomVisible(level,7.2,4.5,7.8,4.5));
+    std.testing.expectNear(doomCast(level,0.5,0.5,1,0).distance,0.001);
 }
 test "line of sight obeys doors" {
-    DoomLevel level;testing.expect(!doomVisible(level,3.5,4.5,9.5,4.5));
-    level.doorAmount[level.index(7,4)]=1;testing.expect(doomVisible(level,3.5,4.5,9.5,4.5));
+    DoomLevel level;std.testing.expect(!doomVisible(level,3.5,4.5,9.5,4.5));
+    level.doorAmount[level.index(7,4)]=1;std.testing.expect(doomVisible(level,3.5,4.5,9.5,4.5));
 }
 test "diagonal movement does not increase player speed" {
     DoomState state;doomReset(state);state.enemies.clear();DoomControls input;input.forward=1;input.strafe=1;
     for i in 0..60 {doomStep(state,input,DOOM_FIXED_STEP);}
-    double dx=state.player.x-3.5;double dy=state.player.y-3.5;double distance=math.sqrt(dx*dx+dy*dy);
-    testing.expect(distance<=2.41);testing.expect(distance>2);
+    double dx=state.player.x-3.5;double dy=state.player.y-3.5;double distance=std.math.sqrt(dx*dx+dy*dy);
+    std.testing.expect(distance<=2.41);std.testing.expect(distance>2);
 }
 test "fixed steps cannot tunnel through a boundary wall" {
-    DoomState state;doomReset(state);state.enemies.clear();state.player.angle=math.pi;DoomControls input;input.forward=1;
+    DoomState state;doomReset(state);state.enemies.clear();state.player.angle=std.math.pi;DoomControls input;input.forward=1;
     for i in 0..200 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.player.x>=1.19);testing.expect(state.player.x<1.3);
+    std.testing.expect(state.player.x>=1.19);std.testing.expect(state.player.x<1.3);
 }
 test "shotgun damages the first visible target and enforces cooldown" {
     DoomState state;doomReset(state);doomShoot(state);
-    testing.expectEqual(state.player.shells,19);testing.expectEqual(state.shots,1);testing.expectEqual(state.kills,1);
-    doomShoot(state);testing.expectEqual(state.player.shells,19);testing.expectEqual(state.kills,1);
+    std.testing.expectEqual(state.player.shells,19);std.testing.expectEqual(state.shots,1);std.testing.expectEqual(state.kills,1);
+    doomShoot(state);std.testing.expectEqual(state.player.shells,19);std.testing.expectEqual(state.kills,1);
 }
 test "living enemies block the player while corpses do not" {
     DoomState state;doomReset(state);state.enemies.clear();doomSpawnEnemy(state,4.0,3.5,1);
     state.enemies[0].attack=100;DoomControls input;input.forward=1;
     for i in 0..15 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.player.x<3.6);
+    std.testing.expect(state.player.x<3.6);
     state.enemies[0].health=0;
     for i in 0..30 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.player.x>4.0);
+    std.testing.expect(state.player.x>4.0);
 }
 test "walls stop all shotgun pellets" {
     DoomState state;doomReset(state);state.enemies.clear();doomSpawnEnemy(state,9.5,4.5,1);
-    state.player.y=4.5;doomShoot(state);testing.expectEqual(state.enemies[0].health,55);
+    state.player.y=4.5;doomShoot(state);std.testing.expectEqual(state.enemies[0].health,55);
 }
 test "armor absorbs only the available portion of damage" {
     DoomState state;doomReset(state);doomDamagePlayer(state,20);
-    testing.expectEqual(state.player.health,92);testing.expectEqual(state.player.armor,13);
-    state.player.armor=0;doomDamagePlayer(state,10);testing.expectEqual(state.player.health,82);
+    std.testing.expectEqual(state.player.health,92);std.testing.expectEqual(state.player.armor,13);
+    state.player.armor=0;doomDamagePlayer(state,10);std.testing.expectEqual(state.player.health,82);
 }
 test "medical kits are preserved until they are useful" {
     DoomState state;doomReset(state);state.enemies.clear();state.player.x=3.5;state.player.y=10.5;DoomControls input;
-    doomStep(state,input,DOOM_FIXED_STEP);testing.expect(state.pickups[2].active);
+    doomStep(state,input,DOOM_FIXED_STEP);std.testing.expect(state.pickups[2].active);
     state.player.health=50;doomStep(state,input,DOOM_FIXED_STEP);
-    testing.expectEqual(state.player.health,80);testing.expect(!state.pickups[2].active);
+    std.testing.expectEqual(state.player.health,80);std.testing.expect(!state.pickups[2].active);
 }
 test "hazard floors damage the player on a timed cadence" {
     DoomState state;doomReset(state);state.enemies.clear();state.player.x=10.5;state.player.y=8.5;DoomControls input;
     for i in 0..30 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.player.health<100);
+    std.testing.expect(state.player.health<100);
 }
 test "dead worlds stop and restart restores every subsystem" {
-    DoomState state;doomReset(state);doomDamagePlayer(state,1000);testing.expectEqual(state.phase,DOOM_DEAD);
+    DoomState state;doomReset(state);doomDamagePlayer(state,1000);std.testing.expectEqual(state.phase,DOOM_DEAD);
     double x=state.player.x;DoomControls input;input.forward=1;doomStep(state,input,DOOM_FIXED_STEP);
-    testing.expectNear(state.player.x,x);input.restart=true;doomStep(state,input,DOOM_FIXED_STEP);
-    testing.expectEqual(state.phase,DOOM_PLAYING);testing.expectEqual(state.player.health,100);testing.expectEqual(state.enemies.length(),9 as usize);
+    std.testing.expectNear(state.player.x,x);input.restart=true;doomStep(state,input,DOOM_FIXED_STEP);
+    std.testing.expectEqual(state.phase,DOOM_PLAYING);std.testing.expectEqual(state.player.health,100);std.testing.expectEqual(state.enemies.length(),9 as usize);
 }
 test "exit requires both a key and cleared enemies" {
     DoomState state;doomReset(state);state.player.x=16.5;state.player.y=15.5;
     for i in 0..state.enemies.length() {state.enemies[i].health=0;}
-    DoomControls input;doomStep(state,input,DOOM_FIXED_STEP);testing.expectEqual(state.phase,DOOM_PLAYING);
-    state.player.key=true;doomStep(state,input,DOOM_FIXED_STEP);testing.expectEqual(state.phase,DOOM_PLAYING);
-    state.kills=9;doomStep(state,input,DOOM_FIXED_STEP);testing.expectEqual(state.phase,DOOM_WON);
+    DoomControls input;doomStep(state,input,DOOM_FIXED_STEP);std.testing.expectEqual(state.phase,DOOM_PLAYING);
+    state.player.key=true;doomStep(state,input,DOOM_FIXED_STEP);std.testing.expectEqual(state.phase,DOOM_PLAYING);
+    state.kills=9;doomStep(state,input,DOOM_FIXED_STEP);std.testing.expectEqual(state.phase,DOOM_WON);
 }
 test "navigation moves an unobstructed enemy toward the player" {
     DoomState state;doomReset(state);state.enemies.clear();doomSpawnEnemy(state,6.5,3.5,1);DoomControls input;
     for i in 0..60 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.enemies[0].x<5.7);testing.expect(state.enemies[0].x>3.5);
+    std.testing.expect(state.enemies[0].x<5.7);std.testing.expect(state.enemies[0].x>3.5);
 }
 test "projectiles damage once and return to their pool" {
     DoomState state;doomReset(state);state.enemies.clear();state.projectiles[0].active=true;
     state.projectiles[0].x=state.player.x;state.projectiles[0].y=state.player.y;state.projectiles[0].life=5;
     DoomControls input;doomStep(state,input,DOOM_FIXED_STEP);
-    testing.expect(!state.projectiles[0].active);int health=state.player.health;
-    doomStep(state,input,DOOM_FIXED_STEP);testing.expectEqual(state.player.health,health);
+    std.testing.expect(!state.projectiles[0].active);int health=state.player.health;
+    doomStep(state,input,DOOM_FIXED_STEP);std.testing.expectEqual(state.player.health,health);
 }
 test "doors never close through an occupying player" {
     DoomState state;doomReset(state);state.enemies.clear();state.player.x=7.5;state.player.y=4.5;
     state.level.doorAmount[state.level.index(7,4)]=1;DoomControls input;
     for i in 0..60 {doomStep(state,input,DOOM_FIXED_STEP);}
-    testing.expect(state.level.opening(7,4)>0.99);
+    std.testing.expect(state.level.opening(7,4)>0.99);
 }
 test "simulation replay is deterministic for identical commands" {
     DoomState a;DoomState b;doomReset(a);doomReset(b);DoomControls input;input.forward=0.2;input.turn=0.1;
     for i in 0..90 {input.fire=i==0;doomStep(a,input,DOOM_FIXED_STEP);doomStep(b,input,DOOM_FIXED_STEP);}
-    testing.expectNear(a.player.x,b.player.x);testing.expectNear(a.player.y,b.player.y);
-    testing.expectEqual(a.kills,b.kills);testing.expectEqual(a.player.health,b.player.health);
-    for i in 0..a.enemies.length() {testing.expectNear(a.enemies[i].x,b.enemies[i].x);testing.expectEqual(a.enemies[i].health,b.enemies[i].health);}
+    std.testing.expectNear(a.player.x,b.player.x);std.testing.expectNear(a.player.y,b.player.y);
+    std.testing.expectEqual(a.kills,b.kills);std.testing.expectEqual(a.player.health,b.player.health);
+    for i in 0..a.enemies.length() {std.testing.expectNear(a.enemies[i].x,b.enemies[i].x);std.testing.expectEqual(a.enemies[i].health,b.enemies[i].health);}
 }
 test "renderer produces bounded depths and an opaque RGB framebuffer" {
     DoomState state;doomReset(state);DoomFrame frame;doomBuildAssets(frame);doomRender(frame,state,1,false,false,60);
-    testing.expectEqual(frame.pixels.length(),64000 as usize);testing.expectNear(frame.depth[160],8.5);
-    for x in 0..320 {testing.expect(frame.depth[x]>0 && frame.depth[x]<=DOOM_FAR);}
-    testing.expectEqual(doomShade(0x804020,0.5),0x402010 as u32);
+    std.testing.expectEqual(frame.pixels.length(),64000 as usize);std.testing.expectNear(frame.depth[160],8.5);
+    for x in 0..320 {std.testing.expect(frame.depth[x]>0 && frame.depth[x]<=DOOM_FAR);}
+    std.testing.expectEqual(doomShade(0x804020,0.5),0x402010 as u32);
     state.player.pitch=0.6;doomRender(frame,state,1,false,false,60);
-    testing.expect(frame.pixels[150]!=(doomRGB(17,19,24)));
+    std.testing.expect(frame.pixels[150]!=(doomRGB(17,19,24)));
 }
 test "sprites behind a closed door cannot alter visible pixels" {
     DoomState state;doomReset(state);state.enemies.clear();doomSpawnEnemy(state,9.5,4.5,1);
     state.player.y=4.5;state.player.previousY=4.5;
     DoomFrame frame;doomBuildAssets(frame);doomRender(frame,state,1,false,false,60);
     u32[] first=frame.pixels;state.enemies[0].health=0;doomRender(frame,state,1,false,false,60);
-    for i in 0..first.length() {testing.expectEqual(first[i],frame.pixels[i]);}
+    for i in 0..first.length() {std.testing.expectEqual(first[i],frame.pixels[i]);}
 }
 test "native blit preserves RGB channel order and nearest scaling" {
     var window=Window(32,32,"Iron Sector test",false);
     u32[] pixels={0xFF0000,0x00FF00,0x0000FF,0xFFFFFF};
     window.blit(pixels,2,2,0,0,32,32);
-    testing.expectEqual(window.pixel(4,4),0xFF0000 as u32);testing.expectEqual(window.pixel(28,4),0x00FF00 as u32);
-    testing.expectEqual(window.pixel(4,28),0x0000FF as u32);testing.expectEqual(window.pixel(28,28),0xFFFFFF as u32);
-    window.poll();testing.expectEqual(window.mouseDeltaX(),0);testing.expect(!window.isMouseCaptured());
-    testing.expect(window.captureMouse(false));window.close();
+    std.testing.expectEqual(window.pixel(4,4),0xFF0000 as u32);std.testing.expectEqual(window.pixel(28,4),0x00FF00 as u32);
+    std.testing.expectEqual(window.pixel(4,28),0x0000FF as u32);std.testing.expectEqual(window.pixel(28,28),0xFFFFFF as u32);
+    window.poll();std.testing.expectEqual(window.mouseDeltaX(),0);std.testing.expect(!window.isMouseCaptured());
+    std.testing.expect(window.captureMouse(false));window.close();
 }

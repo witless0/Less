@@ -10,14 +10,15 @@ const pathKey = value => process.platform === 'win32' ? path.resolve(value).toLo
 const inside = (file, root) => { const relative = path.relative(root, file); return relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative)); };
 const named = name => ({ name, args: [], arrays: [] });
 const callable = symbol => ['function', 'method', 'constructor'].includes(symbol?.kind);
-const record = symbol => ['class', 'struct', 'interface', 'enum'].includes(symbol?.kind);
+const record = symbol => ['class', 'struct', 'interface', 'enum', 'annotation'].includes(symbol?.kind);
 function signature(symbol, receiver) {
   const bindings = {};
   (symbol.parent?.typeParams || []).forEach((name, index) => { if (receiver?.args?.[index]) bindings[name] = receiver.args[index]; });
   const result = symbol.type?.name === 'this' && receiver ? { ...receiver, reference: !symbol.modifiers?.includes('new') } : substitute(symbol.type, bindings);
   const errors = (symbol.errorTypes || []).map(type => typeText(substitute(type, bindings)));
   const throws = errors.length ? ' throws ' + (errors.length === 1 ? errors[0] : '(' + errors.join(', ') + ')') : '';
-  return `${typeText(result)} ${symbol.name}${symbol.typeParams?.length ? '<' + symbol.typeParams.join(', ') + '>' : ''}(${(symbol.params || []).map(p => `${p.mode ? p.mode + ' ' : ''}${typeText(substitute(p.type, bindings))} ${p.name}${p.default !== undefined ? ' = ' + p.default : ''}`).join(', ')})${symbol.modifiers?.includes('constMethod') ? ' const' : ''}${throws}`;
+  const name = symbol.kind === 'constructor' ? symbol.name : `${typeText(result)} ${symbol.name}`;
+  return `${name}${symbol.typeParams?.length ? '<' + symbol.typeParams.join(', ') + '>' : ''}(${(symbol.params || []).map(p => `${p.mode ? p.mode + ' ' : ''}${typeText(substitute(p.type, bindings))} ${p.name}${p.default !== undefined ? ' = ' + p.default : ''}`).join(', ')})${symbol.modifiers?.includes('constMethod') ? ' const' : ''}${throws}`;
 }
 
 class Workspace {
@@ -84,7 +85,30 @@ class Workspace {
     if (generation === this.generation) for (const [uri] of this.files) if (!seenUris.has(uri) && !this.open.has(uri)) { const filename = toPath(uri); if (!filename || !fs.existsSync(filename)) this.files.delete(uri); }
   }
   imports(file) {
-    return file.imports.map(imp => ({ ...imp, file: this.module(file, imp.module) }));
+    return file.imports.map(imp => {
+      const source = this.module(file, imp.module);
+      const importerPath = toPath(file.uri), sourcePath = source && toPath(source.uri);
+      const sibling = !imp.module.includes('.') && importerPath && sourcePath &&
+        path.dirname(importerPath) === path.dirname(sourcePath);
+      const qualifier = imp.alias || (imp.qualified && ((sibling ? '.' : '') + imp.module));
+      return { ...imp, file: source, qualifier };
+    });
+  }
+  moduleReceiver(file, start, end, offset) {
+    const { tokens } = file;
+    const name = tokens.slice(start, end).map(token => token.text).join('');
+    const imported = this.imports(file).find(imp => imp.qualifier === name);
+    if (!imported || (tokens[start]?.text !== '.' &&
+        this.visible(file, offset).some(symbol => symbol.name === tokens[start]?.text))) return null;
+    return imported;
+  }
+  qualifiedDeclaration(file, name) {
+    const dot = name.lastIndexOf('.');
+    if (dot < 0) return null;
+    const member = name.slice(dot + 1);
+    const imp = this.imports(file).find(imp => imp.qualifier === name.slice(0, dot));
+    return imp?.file?.roots.find(symbol => symbol.exported && symbol.name === member &&
+      (!imp.names.length || imp.names.includes(member))) || null;
   }
   visible(file, offset) {
     const local = file.symbols.filter(s => !s.extensionType && (!s.parent || (!record(s.parent) && s.parent.kind !== 'extension')) && s.scopeStart <= offset && offset <= s.scopeEnd && (['typeAlias', 'function', 'global', 'class', 'struct', 'interface', 'enum', 'parameter'].includes(s.kind) || s.nameStart <= offset));
@@ -108,10 +132,23 @@ class Workspace {
     return result;
   }
   owner(file, offset) { return file.symbols.filter(s => record(s) && s.bodyStart <= offset && offset <= s.end).sort((a, b) => b.start - a.start)[0]; }
+  constructors(file, type, offset, declaration = this.typeSymbol(file, type)) {
+    if (!['class', 'struct'].includes(declaration?.kind) || declaration.modifiers?.includes('static')) return [];
+    const owner = this.owner(file, offset);
+    const expanded = this.expandType(file, type);
+    const bindings = Object.fromEntries((declaration.typeParams || []).flatMap((name, i) =>
+      expanded.args?.[i] ? [[name, expanded.args[i]]] : []));
+    return declaration.members.filter(member => member.kind === 'constructor' &&
+      (member.access === 'public' || member.parent === owner)).map(member => ({
+      ...member, declaration: member, type: expanded,
+      params: member.params.map(param => ({ ...param, type: substitute(param.type, bindings) }))
+    }));
+  }
   typeSymbol(file, type) {
     type=this.expandType(file,type);
     if (type?.aliasSource) file=this.files.get(type.aliasSource) || file;
     if (!type || primitives.has(type.name)) return null;
+    if (type.name.includes('.')) return this.qualifiedDeclaration(file, type.name);
     if (type.name.includes('::')) {
       const parts = type.name.split('::');
       for (const source of [file, ...this.files.values()]) {
@@ -129,7 +166,10 @@ class Workspace {
   }
   expandType(file,type,depth=0) {
     if (!type || depth>16) return type;
-    let alias=file.roots.find(s=>s.kind==='typeAlias' && s.name===type.name), source=file;
+    const qualified = this.qualifiedDeclaration(file, type.name);
+    let alias = qualified?.kind === 'typeAlias' ? qualified :
+      file.roots.find(s => s.kind === 'typeAlias' && s.name === type.name);
+    let source = alias && this.files.get(alias.uri) || file;
     if (!alias) for (const imp of this.imports(file)) if (imp.file && (!imp.names.length || imp.names.includes(type.name))) {
       const found=imp.file.roots.find(s=>s.kind==='typeAlias' && s.exported && s.name===type.name);
       if (found) { alias=found; source=imp.file; break; }
@@ -201,7 +241,7 @@ class Workspace {
   symbolType(file, symbol, offset, depth = 0) {
     if (!symbol || depth > 14) return named('unknown');
     const authoritative = this.semantic?.symbol(file, symbol);
-    if (authoritative) return authoritative.type;
+    if (authoritative?.type && !['unknown', 'var'].includes(authoritative.type.name)) return authoritative.type;
     if (symbol.type?.name === 'this') {
       let owner = symbol.parent;
       while (owner && !record(owner)) owner = owner.parent;
@@ -237,6 +277,14 @@ class Workspace {
     }
     if (symbol.initializer?.constructedType) return symbol.initializer.constructedType;
     if (symbol.initializer) return this.infer(file, symbol.initializer.start, symbol.initializer.end, offset, depth + 1);
+    if (symbol.returns?.length) {
+      const returns = symbol.returns.map(({ start, end }) =>
+        this.infer(file, start, end, file.tokens[start]?.start ?? symbol.nameStart, depth + 1));
+      const result = returns.find(type => type.name !== 'null');
+      if (result && !['unknown', 'var'].includes(result.name) &&
+          returns.every(type => type.name === 'null' || typeText(type) === typeText(result)))
+        return returns.some(type => type.name === 'null') ? { ...result, nullable: true } : result;
+    }
     return named('unknown');
   }
   choose(candidates, args, file, offset, receiver, explicit = []) {
@@ -254,7 +302,7 @@ class Workspace {
       args.forEach((actual, i) => { if (params[i]) deduce(params[i].type, actual); });
       args.forEach((actual, i) => { if (!params[i]) return; const expected = substitute(params[i].type, bindings); rank += expected.name === actual.name ? 8 : primitives.has(expected.name) && primitives.has(actual.name) && !['string', 'bool'].includes(expected.name) ? 1 : -8; if ((expected.arrays?.length || 0) === (actual.arrays?.length || 0)) rank++; });
       if (!symbol.typeParams?.length) rank++;
-      if (rank > score) { best = { symbol, type: symbol.type?.name === 'this' ? receiver : substitute(symbol.type, bindings) }; score = rank; }
+      if (rank > score) { best = { symbol, bindings, type: symbol.type?.name === 'this' ? receiver : substitute(symbol.type, bindings) }; score = rank; }
     }
     return best;
   }
@@ -268,8 +316,8 @@ class Workspace {
     const last = file.tokens[end - 1];
     const location = [')', ']'].includes(last?.text) ? file.tokens[file.pairs.get(end - 1)]?.start : last?.start;
     const authoritative = this.semantic?.occurrence(file, location);
-    if (authoritative?.type && !['unknown', 'function', 'module'].includes(authoritative.type.name)) return authoritative.type;
-    const tokens = file.tokens; let i = start, type = named('unknown'), candidates = [], receiver, moduleFile;
+    if (authoritative?.type && !['unknown', 'var', 'function', 'module'].includes(authoritative.type.name)) return authoritative.type;
+    const tokens = file.tokens; let i = start, type = named('unknown'), candidates = [], receiver, importedModule;
     for (let at = start; at < end; at++) {
       if (['(', '[', '{'].includes(tokens[at].text) && file.pairs.has(at)) { at = file.pairs.get(at); continue; }
       if (tokens[at].text === '?') {
@@ -291,7 +339,14 @@ class Workspace {
       }
     }
     if (tokens[i]?.text === 'new') { const parsed = parseType(tokens, i + 1, end); return parsed?.type || type; }
-    if (tokens[i]?.text === '(' && file.pairs.get(i) < end) { const close = file.pairs.get(i); type = this.infer(file, i + 1, close, offset, depth + 1); i = close + 1; }
+    let moduleEnd = i + (tokens[i]?.text === '.' ? 2 : 1);
+    while (moduleEnd < end && tokens[moduleEnd]?.text === '.' && tokens[moduleEnd + 1]?.kind === 'id') moduleEnd += 2;
+    for (let stop = Math.min(moduleEnd, end); stop > i; stop -= 2) {
+      const imported = this.moduleReceiver(file, i, stop, offset);
+      if (imported?.file) { importedModule = imported; i = stop; break; }
+    }
+    if (importedModule) { /* Member lookup starts at the first dot after the module path. */ }
+    else if (tokens[i]?.text === '(' && file.pairs.get(i) < end) { const close = file.pairs.get(i); type = this.infer(file, i + 1, close, offset, depth + 1); i = close + 1; }
     else if (tokens[i]?.kind === 'string') { type = named('string'); i++; }
     else if (tokens[i]?.kind === 'char') { type = named('char'); i++; }
     else if (tokens[i]?.kind === 'number') { type = named(/[.eEf]/.test(tokens[i].text) && !/^0x/i.test(tokens[i].text) ? /f$/i.test(tokens[i].text) ? 'float' : 'double' : 'int'); i++; }
@@ -304,7 +359,6 @@ class Workspace {
       const symbol = candidates[0];
       if (symbol) type = symbol.kind === 'typeAlias' ? named(symbol.name) :
                          record(symbol) ? symbol.type : this.symbolType(this.files.get(symbol.uri) || file, symbol, offset, depth + 1);
-      moduleFile = !symbol ? this.imports(file).find(imp => imp.alias === name)?.file : null;
       i++;
     } else if (['&', '*', '-', '+', '!'].includes(tokens[i]?.text)) return this.infer(file, i + 1, end, offset, depth + 1);
     let explicit = [];
@@ -320,7 +374,10 @@ class Workspace {
         else {
           const methods = candidates.filter(callable);
           const overloads = methods.length ? methods : this.members(file, type, offset).filter(s => s.name === 'operator()');
-          type = this.choose(overloads, args, file, offset, methods.length ? receiver || type : type, explicit)?.type || type;
+          const chosen = this.choose(overloads, args, file, offset, methods.length ? receiver || type : type, explicit);
+          type = chosen?.type || type;
+          if (chosen && type.name === 'var')
+            type = substitute(this.symbolType(this.files.get(chosen.symbol.uri) || file, chosen.symbol, offset, depth + 1), chosen.bindings);
         }
         candidates = []; receiver = null; explicit = [];
         i = close + 1; continue;
@@ -338,10 +395,16 @@ class Workspace {
         }
         i = close + 1; continue;
       }
-      if (tokens[i].text === '.' || tokens[i].text === '?.') {
+      if (tokens[i].text === '.' || tokens[i].text === '?.' || tokens[i].text === '::') {
         receiver = type; const name = tokens[i + 1]?.text;
-        candidates = moduleFile ? moduleFile.roots.filter(s => s.exported && s.name === name) : this.members(file, type, offset).filter(s => s.name === name);
-        type = candidates[0]?.type || named('unknown'); moduleFile = null; explicit = []; i += 2; continue;
+        candidates = importedModule ? importedModule.file.roots.filter(s => s.exported && s.name === name &&
+          (!importedModule.names.length || importedModule.names.includes(s.name))) :
+          this.members(file, type, offset).filter(s => s.name === name);
+        const symbol = candidates[0];
+        type = symbol?.type || named('unknown');
+        if (importedModule && (record(symbol) || symbol?.kind === 'typeAlias'))
+          type = { ...type, name: importedModule.qualifier + '.' + name };
+        importedModule = null; explicit = []; i += 2; continue;
       }
       if (tokens[i].text === 'as') return parseType(tokens, i + 1, end)?.type || type;
       if (tokens[i].text === '??') { type = { ...type, nullable: false }; break; }
@@ -354,6 +417,10 @@ class Workspace {
 function builtins(type) {
   const method = (name, result, params = [], docs = '') => ({ name, kind: 'method', type: result, params: params.map(([name, type]) => ({ name, type })), modifiers: ['constMethod'], access: 'public', docs, builtin: true });
   const size = named('usize'), output = [];
+  if (type.name === 'InstanceHandle' && !type.arrays?.length) {
+    output.push(method('alive', named('bool'), [], 'Whether this instance still exists.'));
+    output.push(method('with', named('bool'), [['callback', named('function')]], 'Borrow a live instance on its owning thread in an unsafe scope.'));
+  }
   if (type.name === 'string' || type.arrays?.length) output.push(method('length', size, [], type.name === 'string' ? 'Number of bytes, not Unicode code points.' : 'Number of elements.'), method('size', size));
   if (type.name === 'string') output.push(method('data', { ...named('byte'), pointer: true, constant: type.constant }, [], 'Borrowed byte pointer. Use only in unsafe code.'));
   if (type.arrays?.at(-1) === '') {

@@ -1,0 +1,19 @@
+import std.console;
+import std.system;
+import std.array;
+import std.text;
+import std.testing;
+import summary;
+
+int main() {
+    var args = std.system.arguments();
+    if args.length() != 2 { return 2; }
+    int? total = sumMeasurements(args[1]);
+    if total == null { return 3; }
+    return std.console.writeLine("sum=" + ((total ?? 0) as string)) ? 0 : 1;
+}
+
+test "text conversion and numeric validation" {
+    std.testing.expectEqual(sumMeasurements(" 8, -3, 5 ") ?? -1, 10);
+    std.testing.expect(sumMeasurements("8,broken") == null);
+}

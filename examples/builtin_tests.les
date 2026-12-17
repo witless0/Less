@@ -1,16 +1,16 @@
 import std.testing;
 import std.math;
 import std.collections;
-test "arithmetic" { testing.expectEqual(2 + 2, 4); }
+test "arithmetic" { std.testing.expectEqual(2 + 2, 4); }
 test "defer order" {
     int value = 0;
     { defer value += 1; defer value *= 10; value = 2; }
-    testing.expectEqual(value, 21);
+    std.testing.expectEqual(value, 21);
 }
 test "collections" {
     Queue<int> queue;
     queue.push(7); queue.push(9);
-    testing.expectEqual(queue.pop(), 7);
-    testing.expectEqual(queue.pop(), 9);
-    testing.expectNear(math.sin(0), 0);
+    std.testing.expectEqual(queue.pop(), 7);
+    std.testing.expectEqual(queue.pop(), 9);
+    std.testing.expectNear(std.math.sin(0), 0);
 }

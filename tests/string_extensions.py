@@ -14,9 +14,9 @@ def literal(value):
 def run(*args,cwd=None):
     return subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,encoding='utf-8',timeout=180)
 source=r'''
-import std.text;
+import std.text as text;
 import std.unicode;
-import std.testing;
+import std.testing as testing;
 string borrowed(string source){return source.substring(1,2);}
 &string mutate(&string source){return source.cut(1,2);}
 test "substring copies and checks byte ranges" {
@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix='less string methods ') as directory:
         'returned local reference':'&string f(){string s="abc";return s.cut(1);}int main(){return 0;}',
     }
     for name,body in negatives.items():
-        text='import std.text;\n'+(body if 'int main' in body else 'int main(){'+body+'return 0;}')
+        text='import std.text as text;\n'+(body if 'int main' in body else 'int main(){'+body+'return 0;}')
         path.write_text(text,encoding='utf-8');result=run(COMPILER,path,'-I',ROOT/'library','--check')
         assert result.returncode!=0,(name,result.stdout,result.stderr)
         expected='while borrowed' if name=='mutation while borrowed' else 'cannot escape' if name=='returned local reference' else 'no matching overload'
@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='less string methods ') as directory:
         'invalid UTF-8 conversion':literal(b'\xff')+'.toUpper();',
     }
     branches=''.join('if index=='+str(i)+' {'+body+'}' for i,body in enumerate(failures.values()))
-    path.write_text('import std.text;import std.system;int main(){var args=system.arguments();int index=args[1].parseInt()??-1;'+branches+'return 0;}',encoding='utf-8')
+    path.write_text('import std.text as text;import std.system as system;int main(){var args=system.arguments();int index=args[1].parseInt()??-1;'+branches+'return 0;}',encoding='utf-8')
     result=run(COMPILER,path,'-I',ROOT/'library','-o',folder/'failure.exe')
     assert result.returncode==0,(result.stdout,result.stderr)
     for i,name in enumerate(failures):

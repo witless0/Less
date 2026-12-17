@@ -7,6 +7,7 @@ const { Services } = require('./services.cjs');
 const { CompilerChecks, syntaxDiagnostics } = require('./diagnostics.cjs');
 const { CompilerAnalysis } = require('./compiler-analysis.cjs');
 const { errorActions } = require('./error-actions.cjs');
+const { version } = require('../package.json');
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
 let workspace, services, checks, analysis, config = {}, trusted = false, bundled = '', refreshTimer, supportsFolders = false;
@@ -45,7 +46,10 @@ connection.onInitialize(params => {
     const grouped = new Map();
     for (const diagnostic of diagnostics) {
       const uri = workspace.uriForPath(diagnostic.path), list = grouped.get(uri) || [];
-      list.push({ range: diagnostic.range, severity: diagnostic.severity, code: diagnostic.code, message: diagnostic.message, data: diagnostic.data, source: 'lessc analysis' }); grouped.set(uri, list);
+      const relatedInformation = diagnostic.relatedInformation?.map(note => ({
+        location: { uri: workspace.uriForPath(note.path), range: note.range }, message: note.message
+      }));
+      list.push({ range: diagnostic.range, severity: diagnostic.severity, code: diagnostic.code, message: diagnostic.message, data: diagnostic.data, relatedInformation, source: 'lessc analysis' }); grouped.set(uri, list);
     }
     const affected = new Set([...(semanticByRoot.get(root)?.keys() || []), ...grouped.keys()]);
     semanticByRoot.set(root, grouped);
@@ -65,9 +69,9 @@ connection.onInitialize(params => {
     for (const [uri, diagnostics] of results) { compiler.set(uri, diagnostics); send(uri); }
   }, message => connection.console.info(message));
   configure(params.initializationOptions?.settings);
-  return { serverInfo: { name: 'Less Language Server', version: '0.3.0' }, capabilities: {
+  return { serverInfo: { name: 'Less Language Server', version }, capabilities: {
     textDocumentSync: TextDocumentSyncKind.Incremental,
-    completionProvider: { triggerCharacters: ['.', '?'], resolveProvider: false },
+    completionProvider: { triggerCharacters: ['.', '?', '@', ':', '(', ',', '['], resolveProvider: false },
     hoverProvider: true, definitionProvider: true, referencesProvider: true,
     documentSymbolProvider: true, workspaceSymbolProvider: true,
     signatureHelpProvider: { triggerCharacters: ['(', ','], retriggerCharacters: [')'] },
@@ -96,7 +100,7 @@ documents.onDidChangeContent(event => {
 documents.onDidSave(event => { checks.check(event.document.uri); analysis.schedule(event.document.uri); });
 documents.onDidClose(event => { checks.invalidate(event.document.uri); analysis.invalidate(); workspace.close(event.document.uri); basic.delete(event.document.uri); compiler.delete(event.document.uri); connection.sendDiagnostics({ uri: event.document.uri, diagnostics: [] }); for (const document of documents.all()) analysis.schedule(document.uri); });
 connection.onDidChangeWatchedFiles(() => { analysis.invalidate(); clearTimeout(refreshTimer); refreshTimer = setTimeout(() => workspace.refresh().then(() => { for (const doc of documents.all()) analysis.schedule(doc.uri); }).catch(error => connection.console.error(error.message)), 200); });
-connection.onCompletion(params => services.completion(params.textDocument.uri, params.position));
+connection.onCompletion(params => services.completion(params.textDocument.uri, params.position, params.context?.triggerCharacter));
 connection.onHover(params => services.hover(params.textDocument.uri, params.position));
 connection.onDefinition(params => services.definitions(params.textDocument.uri, params.position));
 connection.onReferences(params => services.references(params.textDocument.uri, params.position, params.context.includeDeclaration));

@@ -44,8 +44,8 @@ CASES = [
     ("this_temporary_alias", "class P { this identity() {} }; int main() { var alias=(new P()).identity(); return 0; }", "temporary object"),
     ("this_temporary_return", "class P { this identity() {} }; const &P bad() { return (new P()).identity(); } int main() { return 0; }", "temporary object"),
     ("this_local_escape", "class P { this identity() {} }; &P bad() { P p; return p.identity(); } int main() { return 0; }", "cannot escape"),
-    ("this_borrow_move", "class P { this identity() {} }; int main() { P p; var alias=p.identity(); var moved=p; return 0; }", "while borrowed"),
-    ("this_borrow_replace", "class P { this identity() {} }; int main() { P p; var alias=p.identity(); p=new P(); return 0; }", "while borrowed"),
+    ("this_borrow_move", "class P { int value; this identity() {} }; int main() { P p; var alias=p.identity(); var moved=p; return alias.value; }", "while borrowed"),
+    ("this_borrow_replace", "class P { int value; this identity() {} }; int main() { P p; var alias=p.identity(); p=new P(); return alias.value; }", "while borrowed"),
     ("this_const_alias_mutation", "class P { int x; this identity() const {} }; int main() { P p; var alias=p.identity(); alias.x=7; return 0; }", "constant"),
     ("this_throws_temporary", "struct E { int x; }; class P { this identity() throws(E) {} }; int main() { catch(E e) { return 7; }; (new P()).identity(); return 0; }", "bind the temporary object"),
 ]

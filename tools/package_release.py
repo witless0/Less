@@ -40,7 +40,7 @@ def smoke(sdk, work, version):
     shutil.copy2(sdk / "examples/hello.les", source)
     output = work / "hello.exe"
     stdout, stderr = run(compiler, source, "--run", "-o", output, cwd=work)
-    assert "Привет, Less!" in stdout.decode("utf-8")
+    assert "Hello, Less! ✓" in stdout.decode("utf-8")
     assert not stderr, stderr
     data = output.read_bytes()
     pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
@@ -132,6 +132,35 @@ def smoke_editor(sdk, vsix, work, code):
     print(f"PASS VSIX installed in a clean VS Code profile ({len(report['checks'])} checks)", flush=True)
 
 
+def smoke_projects(sdk, work):
+    projects = sdk / "examples/sdk_projects"
+    work.mkdir()
+    tool = [sys.executable, sdk / "tools/less.py"]
+    for name, arguments, expected in (
+        ("log_summary", ["8,-3,5"], b"sum=10"),
+        ("dispatch_board", [], b"courier=17"),
+    ):
+        project = work / name
+        shutil.copytree(projects / name, project)
+        stdout, _ = run(*tool, "test", cwd=project)
+        assert b"tests passed" in stdout, stdout
+        stdout, _ = run(*tool, "run", "--", *arguments, cwd=project)
+        assert expected in stdout.splitlines(), stdout
+        if name == "log_summary":
+            run(*tool, "run", "--", "8,broken", cwd=project, expected=3)
+        print(f"PASS installed SDK project {name}", flush=True)
+
+    game = work / "pulse_courier"
+    shutil.copytree(projects / "pulse_courier", game)
+    compiler = sdk / "lessc.exe"
+    stdout, _ = run(compiler, "test", game / "tests.les", "-I", work,
+                    "-o", game / "tests.exe", cwd=game)
+    assert b"tests passed" in stdout, stdout
+    run(compiler, game / "main.les", "-I", work, "-o", game / "pulse-courier.exe", cwd=game)
+    run(game / "pulse-courier.exe", "--smoke", cwd=game)
+    print("PASS installed SDK project pulse_courier", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
@@ -156,6 +185,7 @@ def main():
         with zipfile.ZipFile(archive) as package:
             package.extractall(sdk)
         smoke(sdk, staging / "project Юникод 🚀 & spaces", version)
+        smoke_projects(sdk, staging / "independent projects Пространство")
 
         with zipfile.ZipFile(args.vsix) as package:
             manifest = json.loads(package.read("extension/package.json"))

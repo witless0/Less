@@ -29,6 +29,14 @@ pnpm run package
 
 Some extension tests use `build/lessc.exe` and skip those cases when the binary is unavailable. Building the extension updates the bundled standard library and dependency license notices. Keep those notices when distributing the VSIX.
 
+## Maintaining the course
+
+Update [Learn Less](docs/tutorial.md) in the same change that adds or changes user-facing language behavior. Put the feature in the chapter where a reader will first need it. Explain what the code does, when to use it, and any restrictions that affect the reader's example. Use English for prose, examples, and diagnostics.
+
+Mark features that require current compiler sources as **Development build**. When a release includes the feature, review the chapter against its SDK before removing the label. Mark executable Less blocks with a `course-example` comment, following the existing examples. Keep exercises and their answers in the same chapter.
+
+From the repository root, run `py -3 tools/check_course.py` to compile and execute the course examples with the current compiler. To verify only the release-compatible examples, use `py -3 tools/check_course.py --compiler path/to/sdk/lessc.exe --release`.
+
 ## Preparing a release
 
 Run `git status --short` and `git diff --cached` before committing. `.gitignore` excludes local IDE settings, dependencies, and build outputs. Keep personal experiments and backups in the ignored `.local/` directory.

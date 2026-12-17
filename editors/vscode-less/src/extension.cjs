@@ -25,7 +25,7 @@ function settings() {
 }
 async function activate(context) {
   output = vscode.window.createOutputChannel('Less Language Server'); context.subscriptions.push(output);
-  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{les,less}'); context.subscriptions.push(watcher);
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{les,lss,less}'); context.subscriptions.push(watcher);
   client = new LanguageClient('lessLanguage', 'Less Language Server', { run: { module: context.asAbsolutePath('dist/server.cjs'), transport: TransportKind.stdio }, debug: { module: context.asAbsolutePath('dist/server.cjs'), transport: TransportKind.stdio } }, {
     documentSelector: [{ language: 'less-lang', scheme: 'file' }, { language: 'less-lang', scheme: 'untitled' }],
     initializationOptions: { stdlibPath: context.asAbsolutePath('stdlib'), settings: settings() },

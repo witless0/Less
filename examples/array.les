@@ -8,9 +8,9 @@ int main() {
     numbers.removeAt(2);
 
     for (index, value) in numbers {
-        console.writeLine($"{index}: {value}");
+        std.console.writeLine($"{index}: {value}");
     }
-    console.writeLine($"Last element: {numbers.pop()}");
-    console.writeLine($"Size: {numbers.size()}");
+    std.console.writeLine($"Last element: {numbers.pop()}");
+    std.console.writeLine($"Size: {numbers.size()}");
     return 0;
 }

@@ -1,0 +1,66 @@
+import pulse_courier.simulation;
+import pulse_courier.presentation;
+import std.window;
+import std.time;
+import std.math;
+import std.system;
+import std.console;
+
+int main() {
+    var arguments = std.system.arguments();
+    bool smoke = arguments.length() > 1 && arguments[1] == "--smoke";
+    Window screen(screenWidth, screenHeight, "Pulse Courier", !smoke);
+    if !screen.isOpen() {
+        std.console.writeLine("Pulse Courier could not create a window.");
+        return 1;
+    }
+
+    Run run;
+    FrameClock clock;
+    bool paused = false;
+    bool queuedDash = false;
+    int frames = 0;
+    double opened = std.time.now();
+    if smoke { startRun(run); }
+
+    while screen.isOpen() && (!smoke || frames < 6) {
+        double frameStart = std.time.now();
+        screen.poll();
+        if !screen.isOpen() || screen.keyPressed(std.window.KEY_ESCAPE) { break; }
+        if screen.keyPressed(std.window.KEY_SPACE) {
+            if run.phase != running {
+                startRun(run);
+                paused = false;
+                queuedDash = false;
+            } else if !paused {
+                queuedDash = true;
+            }
+        }
+        if run.phase == running && screen.keyPressed(80) {
+            paused = !paused;
+            queuedDash = false;
+        }
+        double moveX = 0;
+        double moveY = 0;
+        if screen.keyDown(std.window.KEY_LEFT) || screen.keyDown(65) { moveX -= 1; }
+        if screen.keyDown(std.window.KEY_RIGHT) || screen.keyDown(68) { moveX += 1; }
+        if screen.keyDown(std.window.KEY_UP) || screen.keyDown(87) { moveY -= 1; }
+        if screen.keyDown(std.window.KEY_DOWN) || screen.keyDown(83) { moveY += 1; }
+
+        clock.tick();
+        while clock.consumeStep() {
+            if !paused {
+                advance(run, clock.fixedDelta(), moveX, moveY, queuedDash);
+                queuedDash = false;
+            }
+        }
+        if smoke { advance(run, clock.fixedDelta(), 1, 0, frames == 0); }
+        drawRun(screen, run, paused, frameStart - opened);
+        screen.present();
+        frames += 1;
+        if smoke && screen.pixel(0, 0) != 0x090e1a { return 2; }
+        if !smoke { std.time.sleep(std.math.max(0, 1.0 / 120 - (std.time.now() - frameStart))); }
+    }
+    if smoke && (frames != 6 || run.x <= 80) { return 3; }
+    return 0;
+}

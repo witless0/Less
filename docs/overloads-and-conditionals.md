@@ -37,9 +37,22 @@ Free function lookup considers the current module and imported exports, includin
 
 Dependent calls in generic bodies may be resolved at C++ instantiation. Contextual initializer lists and tuples do not support complex generic deduction. Lifetime checks for references remain partial.
 
+## Inferred return types
+
+Use a bare `var` return type on a Less function with a body. The compiler infers its concrete signature before code generation, so callers can appear before the definition. Returns must have a common type. Numeric returns can promote to a common type, and `null` paired with a compatible value produces a nullable result. Every normal exit from a value-returning function must return a value. A body with no value returns infers `void`.
+
+```less
+int main() { return count(); }
+var count() { return 7; }
+```
+
+Use an explicit return type for recursive inference cycles, incompatible return types, or returns that do not determine a type, such as a function that only returns `null`. Async and external functions require an explicit result type. Normal ownership and lifetime checks apply to inferred returns.
+
 ## Generic function inference
 
 Declare type parameters after the function name. At a call, the compiler infers them from arguments unless you specify the specialization explicitly.
+
+A typed assignment or return can supply missing generic arguments when the call names a single candidate and its declared result exposes those parameters. For example, `int? value = absent();` infers `T = int` for `T? absent<T>()`. When several candidates are available, overload selection uses the arguments. A bare `null` contributes no type to inference.
 
 ```less
 T createView<T>(T original) {
@@ -109,7 +122,7 @@ Branches need identical types, compatible numeric types, or a value and `null`. 
 int value = object != null ? object.value : 0;
 ```
 
-Move analysis conservatively counts owners from either branch as moved. A retained conditional borrow must have the same owner in both branches. To borrow from different owners, use explicit branches that keep each borrow in its own lifetime.
+Move analysis conservatively counts owners from either branch as moved. A retained conditional borrow needs known storage. If its branches borrow different owners, the compiler tracks both potential sources.
 
 Check for `null` explicitly before calling a method that returns a reference or `void`, uses `throws`, or takes an argument containing a throwing call. These cases are currently unsupported with `?.`.
 
